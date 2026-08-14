@@ -1,7 +1,6 @@
 # ECH3127
 Physical Separation
 
-<!doctype html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
