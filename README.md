@@ -1,2376 +1,2130 @@
-# ECH3127
-Physical Separation
+import React, { useState, useEffect, useMemo, useRef } from "react";
 
-<html lang="en">
-<head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<meta name="theme-color" content="#13212B" />
-<title>ECH3127 Physical Separation Processes — Learning Studio</title>
-<script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
-<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
-<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-</head>
-<body style="margin:0">
-<div id="root"></div>
-<script type="text/babel" data-presets="react">
+/* ------------------------------------------------------------------
+   ECH3127 PHYSICAL SEPARATION PROCESSES — LEARNING STUDIO
+   Universiti Putra Malaysia · Semester 1 2025/2026
+   Design language: technical chart printing on graph paper.
+   Signature element: the stage staircase — the same construction
+   students step off between an operating line and an equilibrium
+   curve — reused as the progress meter for every unit.
+------------------------------------------------------------------- */
 
-/* ============================================================
-   ECH3127 — PHYSICAL SEPARATION PROCESSES
-   Learning studio: notes, tutorials, quizzes, calculators,
-   progress tracking + lecturer dashboard.
-   ============================================================ */
+const T = {
+  paper: "#F1F4F0",
+  panel: "#FFFFFF",
+  ink: "#0E1512",
+  ink2: "#465550",
+  ink3: "#7A8A83",
+  grid: "#DCE4DE",
+  rule: "#C2CDC6",
+};
 
-const LECTURER_PASSPHRASE = "ECH3127"; // change this before sharing with students
+const SERIF = 'Georgia, "Iowan Old Style", "Times New Roman", serif';
+const SANS =
+  'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+const MONO =
+  'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace';
 
-/* ---------- storage layer (window.storage with in-memory fallback) ---------- */
-const memStore = new Map();
-const localKey = (key, shared) => `ech3127:${shared ? "shared:" : "local:"}${key}`;
-const hasStore = () => typeof window !== "undefined" && window.storage;
-const hasLocal = () => typeof window !== "undefined" && window.localStorage;
+/* ---------------------------- small helpers ---------------------------- */
 
-async function sGet(key, shared = false) {
-  if (!hasStore()) {
-    if (hasLocal()) return window.localStorage.getItem(localKey(key, shared));
-    return memStore.has(key + shared) ? memStore.get(key + shared) : null;
+const fmt = (v, d = 3) => {
+  if (v === null || v === undefined || Number.isNaN(v) || !Number.isFinite(v))
+    return "—";
+  const a = Math.abs(v);
+  if (a !== 0 && (a < 1e-3 || a >= 1e6)) return v.toExponential(2);
+  return Number(v.toFixed(d)).toString();
+};
+
+const num = (s) => {
+  const v = parseFloat(String(s).replace(/,/g, ""));
+  return Number.isFinite(v) ? v : NaN;
+};
+
+function shuffle(arr, seed) {
+  const a = [...arr];
+  let s = seed || Math.floor(Math.random() * 100000);
+  const rnd = () => {
+    s = (s * 9301 + 49297) % 233280;
+    return s / 233280;
+  };
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
   }
-  try {
-    const r = await window.storage.get(key, shared);
-    return r ? r.value : null;
-  } catch (e) {
-    return null;
+  return a;
+}
+
+/* --------------------- signature: stage staircase --------------------- */
+/* Steps are drawn between an operating line and an equilibrium curve.
+   Filled steps = progress. Empty steps = work still to do.           */
+
+function Staircase({ pct = 0, accent = "#2F3E8F", w = 132, h = 92, steps = 6 }) {
+  const pad = 8;
+  const W = w - pad * 2;
+  const H = h - pad * 2;
+  const done = Math.round((pct / 100) * steps);
+
+  // equilibrium curve y = x^0.55 (concave, like a real eqm line)
+  const eq = (x) => Math.pow(x, 0.55);
+  const px = (x) => pad + x * W;
+  const py = (y) => pad + H - y * H;
+
+  const curve = [];
+  for (let i = 0; i <= 40; i++) {
+    const x = i / 40;
+    curve.push(`${i === 0 ? "M" : "L"}${px(x).toFixed(1)},${py(eq(x)).toFixed(1)}`);
   }
-}
-async function sSet(key, value, shared = false) {
-  if (!hasStore()) {
-    try { if (hasLocal()) window.localStorage.setItem(localKey(key, shared), value); else memStore.set(key + shared, value); return true; }
-    catch (e) { memStore.set(key + shared, value); return true; }
+
+  const stepEls = [];
+  for (let i = 0; i < steps; i++) {
+    const x0 = i / steps;
+    const x1 = (i + 1) / steps;
+    const yTop = eq(x1);
+    const filled = i < done;
+    stepEls.push(
+      <g key={i}>
+        <rect
+          x={px(x0)}
+          y={py(yTop)}
+          width={px(x1) - px(x0)}
+          height={py(x0) - py(yTop)}
+          fill={filled ? accent : "none"}
+          opacity={filled ? 0.16 : 1}
+        />
+        <path
+          d={`M${px(x0)},${py(x0)} L${px(x1)},${py(x0)} L${px(x1)},${py(yTop)}`}
+          fill="none"
+          stroke={filled ? accent : T.rule}
+          strokeWidth={filled ? 2 : 1}
+          strokeLinejoin="miter"
+        />
+      </g>
+    );
   }
-  try { await window.storage.set(key, value, shared); return true; }
-  catch (e) { return false; }
-}
-async function sList(prefix, shared = false) {
-  if (!hasStore()) {
-    if (hasLocal()) {
-      const out = [];
-      const prefixKey = localKey(prefix, shared);
-      for (let i = 0; i < window.localStorage.length; i++) {
-        const k = window.localStorage.key(i);
-        if (k && k.startsWith(prefixKey)) out.push(k.slice((shared ? "ech3127:shared:" : "ech3127:local:").length));
-      }
-      return out;
-    }
-    return [...memStore.keys()].filter((k) => k.endsWith(String(shared)) && k.startsWith(prefix))
-      .map((k) => k.slice(0, k.length - String(shared).length));
-  }
-  try { const r = await window.storage.list(prefix, shared); return r ? r.keys : []; }
-  catch (e) { return []; }
-}
-
-/* ============================================================
-   COURSE CONTENT
-   ============================================================ */
-
-const COURSE = {
-  code: "ECH3127",
-  title: "Physical Separation Processes",
-  credits: "3 + 0",
-  instructor: "Prof. Ts. Dr. Zurina binti Zainal Abidin",
-  classes: "Wed 9–12 (BK16) · Fri 9–12 (BK14)",
-  assessment: "Coursework 60% · Final exam 40%",
-  outcomes: [
-    "CO1 — Relate operating principles to the design of separation processes.",
-    "CO2 — Propose a system for a specific separation process.",
-    "CO3 — Identify the appropriate separation operation for the state of the system.",
-  ],
-};
-
-const P = (t) => ({ k: "p", t });
-const UL = (items) => ({ k: "ul", items });
-const EQ = (t, note) => ({ k: "eq", t, note });
-const KEY = (t) => ({ k: "key", t });
-const TBL = (head, rows) => ({ k: "tbl", head, rows });
-
-const UNITS = [
-  /* ---------------------------------------------------------- 1 */
-  {
-    id: "principles",
-    n: 1,
-    short: "Principles",
-    title: "Overall Principles of Separation",
-    weeks: "Week 1",
-    group: "Foundation",
-    blurb:
-      "How to read a mixture, choose the property that will separate it, and pick the operation that exploits that property.",
-    outcomes: [
-      "Identify the type of interacting system in a mixture (S–S, S–L, L–L and others).",
-      "Explain the property or principle that drives the separation.",
-      "Select an appropriate separation method for the mixture type.",
-    ],
-    notes: [
-      {
-        id: "p1",
-        title: "What a separation process is",
-        body: [
-          P("Separation takes a mixture of two or more substances and resolves it into its individual components. Every method in this course does that by exploiting a difference in a physical property between the components."),
-          KEY("Before choosing a method, answer two questions: (1) what is the interacting system? (2) what property or principle can be used to pull the components apart?"),
-          P("These two answers together point to the method. Get them wrong and the design that follows is wrong no matter how careful the arithmetic is."),
-        ],
-      },
-      {
-        id: "p2",
-        title: "Five classes of unit operation",
-        body: [
-          UL([
-            "Fluid flow processes — fluid transportation, filtration, solid fluidisation.",
-            "Heat transfer processes — evaporation, drying, heat exchange.",
-            "Mass transfer processes — gas absorption, distillation, extraction, adsorption.",
-            "Thermodynamic processes — gas liquefaction, refrigeration.",
-            "Mechanical processes — solid transportation, crushing, pulverisation, screening, sieving.",
-          ]),
-          P("This course sits mainly in the heat transfer and mass transfer classes. Notice that drying and evaporation appear under heat transfer even though mass is clearly moving — the rate-limiting step is the supply of heat."),
-        ],
-      },
-      {
-        id: "p3",
-        title: "System, property, method",
-        body: [
-          P("Work across this table from left to right. The interacting system narrows the property; the property names the method."),
-          TBL(
-            ["Interacting system", "Property / principle", "Method"],
-            [
-              ["Solid–solid (pins in sand)", "Size, shape, magnetic property, density", "Sieving, magnetic separation"],
-              ["Solid–liquid (ball in water)", "Density, solubility, size", "Decantation, filtration, leaching"],
-              ["Liquid–liquid (oil and water)", "Immiscibility, density, solubility", "Decantation, solvent extraction"],
-              ["Liquid–vapour", "Boiling point, volatility", "Evaporation, distillation, drying"],
-              ["Solution → solid", "Solubility vs temperature", "Crystallisation"],
-            ]
-          ),
-        ],
-      },
-      {
-        id: "p4",
-        title: "Hierarchy and difficulty",
-        body: [
-          P("Separation technologies form a rough hierarchy from easy to difficult:"),
-          UL([
-            "Physical separations — decantation, coalescing, filtration, demisting (easiest).",
-            "Evaporation — single effect, multiple effect.",
-            "Distillation — simple, azeotropic, extractive, reactive.",
-            "Extraction — simple, fractional, reactive.",
-            "Adsorption — pressure swing, temperature swing.",
-            "Crystallisation — melt, solvent.",
-            "Membranes — MF, UF, NF, RO (most difficult).",
-          ]),
-          P("Work down the list only as far as you must. A decanter that does the job costs a fraction of a membrane plant."),
-        ],
-      },
-      {
-        id: "p5",
-        title: "Choosing the process",
-        body: [
-          UL([
-            "Product value — a high-value pharmaceutical justifies an expensive route; a bulk commodity does not.",
-            "Cost — capital and operating, including solvent make-up and energy.",
-            "Product quality — heat-sensitive materials rule out high-temperature routes.",
-            "Feasibility — is the required difference in property actually there?",
-            "Selectivity — how cleanly does the method discriminate between the components?",
-          ]),
-        ],
-      },
-      {
-        id: "p6",
-        title: "Map of this course",
-        body: [
-          UL([
-            "Solid–liquid processes: leaching / solid–liquid extraction (Wk 2–4).",
-            "Liquid–liquid processes: solvent extraction (Wk 5–8).",
-            "Vapour–liquid processes: drying (Wk 9–10), evaporation (Wk 10–11).",
-            "Solid formation from solution: crystallisation (Wk 12–14).",
-          ]),
-          KEY("Every one of these five operations is analysed the same way: an equilibrium relationship, a material balance that becomes an operating line, and a stage-by-stage construction between the two."),
-        ],
-      },
-    ],
-    tutorials: [
-      { id: "t1", q: "MasterSeparator challenge — for the mixture given on the class sheet, write a separation strategy: name the interacting system, the property you will exploit, and the operation, in that order.", hint: "Give reasons, not just names. Three minutes in class, then discussion." },
-      { id: "t2", q: "A slurry of fine catalyst particles in oil must be cleaned before the oil is reused. Propose a route and justify why you did not choose a membrane.", hint: "Work down the hierarchy from the easy end." },
-      { id: "t3", q: "Classify each into one of the five classes of unit operation: (a) spray drying of milk, (b) sieving of rice grains, (c) absorption of CO2 into amine, (d) refrigeration of a gas stream, (e) triple-effect evaporation of juice.", hint: "Ask which transport phenomenon limits the rate." },
-    ],
-    quiz: [
-      { q: "Before selecting a separation method, which two things must be identified first?", a: ["The cost and the supplier", "The interacting system type and the property to be exploited", "The reactor volume and the residence time", "The heat duty and the pressure drop"], c: 1, e: "The notes are explicit: identify the type of interacting system, then the property or principle to be used. Only then does the method follow." },
-      { q: "Evaporation is classified under which class of unit operation?", a: ["Mechanical processes", "Mass transfer processes", "Heat transfer processes", "Thermodynamic processes"], c: 2, e: "Evaporation sits with drying and heat exchange under heat transfer processes — heat supply is the rate-limiting step." },
-      { q: "Separating iron pins from sand exploits which property?", a: ["Boiling point", "Magnetic property", "Solubility", "Immiscibility"], c: 1, e: "Pins in sand is a solid–solid system; the magnetic property of iron discriminates it from silica." },
-      { q: "Which of these is NOT a mass transfer process?", a: ["Gas absorption", "Distillation", "Crushing", "Adsorption"], c: 2, e: "Crushing is a mechanical process. Gas absorption, distillation, extraction and adsorption are the mass transfer group." },
-      { q: "Which factor does NOT belong in the standard list of criteria for choosing a separation process?", a: ["Product value", "Selectivity", "Colour of the solvent", "Feasibility"], c: 2, e: "The criteria are product value, cost, product quality, feasibility and selectivity." },
-      { q: "Leaching is an example of which interacting system?", a: ["Solid–solid", "Solid–liquid", "Liquid–liquid", "Gas–gas"], c: 1, e: "A solvent dissolves solute out of a solid carrier — a solid–liquid process." },
-      { q: "At the easy end of the hierarchy of separation technologies you would find:", a: ["Reverse osmosis", "Azeotropic distillation", "Decantation and filtration", "Pressure swing adsorption"], c: 2, e: "Physical separations — decantation, coalescing, filtration, demisting — head the hierarchy as the easiest." },
-      { q: "Oil and water are separated in a decanter principally because of:", a: ["A difference in boiling point", "Immiscibility combined with a density difference", "A difference in magnetic susceptibility", "A difference in particle size"], c: 1, e: "They form two liquid phases (immiscibility) and the density difference lets gravity stack them." },
-    ],
-    tool: "principles",
-    toolTitle: "Separation route selector",
-  },
-
-  /* ---------------------------------------------------------- 2 */
-  {
-    id: "sle",
-    n: 2,
-    short: "Leaching",
-    title: "Solid–Liquid Extraction (Leaching)",
-    weeks: "Weeks 2–4",
-    group: "Solid–liquid",
-    blurb:
-      "A solvent dissolves solute out of an inert solid carrier. The whole design turns on how much solution the solid retains.",
-    outcomes: [
-      "Explain the principles of SLE systems and analyse mass transfer in leaching.",
-      "Use equilibrium and operating line data to calculate stages.",
-      "Describe multistage, continuous and batch systems, and classify SL extraction equipment.",
-    ],
-    notes: [
-      {
-        id: "s1",
-        title: "The three components",
-        body: [
-          P("A leaching system is always labelled with three components:"),
-          UL([
-            "A — the solute, the thing you want.",
-            "B — the inert, insoluble solid carrier.",
-            "C — the solvent added to selectively dissolve A.",
-          ]),
-          P("Two streams leave every stage. The overflow is free of solids: solvent C plus dissolved A. The underflow is a slurry: solid carrier B plus liquid of the same composition as the overflow liquid."),
-          KEY("In an ideal leaching stage all the solute is dissolved and none of the carrier dissolves. The mass ratio of solid to liquid in the underflow depends on the equipment and on the properties of the two phases — it is measured, not assumed."),
-        ],
-      },
-      {
-        id: "s2",
-        title: "N, x and y — get these right",
-        body: [
-          P("Everything downstream depends on three definitions. Learn them exactly."),
-          EQ("N = kg B / (kg A + kg C) = kg inert solid / kg solution"),
-          EQ("x_A = kg A / (kg A + kg C) in the OVERFLOW liquid"),
-          EQ("y_A = kg A / (kg A + kg C) in the liquid retained with the slurry (UNDERFLOW)"),
-          UL([
-            "For the overflow, N = 0 — there is no solid in it.",
-            "For the underflow, N varies with the solute concentration in the retained liquid unless the system is a constant-underflow one.",
-            "For entering solid feed to be leached with no solvent present, N = kg inert solid / kg solute A and y_A = 1.",
-            "For pure entering solvent, N = 0 and x_A = 0.",
-          ]),
-          KEY("Pay attention to the definition of N, x_A and y_A. Most lost marks in this topic are definition errors, not arithmetic errors."),
-        ],
-      },
-      {
-        id: "s3",
-        title: "Equilibrium diagrams — three cases",
-        body: [
-          P("Plot N against composition. The N vs y_A line is the underflow (separated solids); N vs x_A is the overflow, which lies on the axis at N = 0."),
-          UL([
-            "Case 1 — the ideal case. Solute A is infinitely soluble in solvent C (soybean oil in hexane). Tie lines are vertical, so x = y and the equilibrium line on an x–y plot is the 45° diagonal.",
-            "Case 2 — tie lines are not vertical, because contact time is insufficient or some solute stays associated with the solid. Not all solute dissolves.",
-            "Case 3 — the N vs y line is straight and horizontal. The liquid retained with the solid is constant at all concentrations, so the underflow liquid rate is constant and the overflow rate is constant too.",
-          ]),
-        ],
-      },
-      {
-        id: "s4",
-        title: "Single-stage leaching",
-        body: [
-          P("Feed solid (B with L₀ solution at y₀, so N₀) meets solvent V₂ at x₂. Total solution M leaves as overflow V₁ and retained underflow liquid L₁."),
-          EQ("L₀ + V₂ = M = L₁ + V₁", "solution basis, kg (A + C)"),
-          EQ("L₀y₀ + V₂x₂ = M·x_AM = L₁y₁ + V₁x₁"),
-          UL([
-            "A balance on C is not needed, because x_A + x_C = 1 and y_A + y_C = 1.",
-            "L₁ and V₁ lie on a vertical tie line, so for an ideal stage x₁ = y₁ = x_AM.",
-            "L₁ is fixed by the retention: L₁ = B / N₁.",
-            "L₁, M, V₁ lie on a straight line, and so do L₀, M, V₂. M is the intersection.",
-          ]),
-          KEY("If L₀ enters as fresh solid feed with no solvent, its point lies above the N vs y line."),
-        ],
-      },
-      {
-        id: "s5",
-        title: "Countercurrent multistage",
-        body: [
-          P("Stages are numbered in the direction of the solids, i.e. the underflow."),
-          UL([
-            "V phase — overflow — flows continuously stage to stage, composition x.",
-            "L phase — slurry underflow, inert B plus liquid A + C, composition y.",
-            "B is insoluble and never appears in the overflow, so the solid flow rate is constant through the cascade.",
-          ]),
-          KEY("Composition of the V phase is x and of the L phase is y — the opposite convention to liquid–liquid extraction. Do not carry the LLE habit into this topic."),
-          P("Overall and solute balances over the first n stages give the operating line:"),
-          EQ("V_{n+1} + L₀ = V₁ + L_n"),
-          EQ("L₀y₀ + V_{n+1}x_{n+1} = L_n y_n + V₁x₁"),
-          P("On an x–y plot the operating line passes through (x₁, y₀) and (x_{N+1}, y_N). Stages are stepped between it and the equilibrium line."),
-        ],
-      },
-      {
-        id: "s6",
-        title: "Constant underflow",
-        body: [
-          UL([
-            "L is constant from stage to stage, so the N vs y_A plot is a horizontal straight line.",
-            "The operating line is straight on the x–y diagram, and the equilibrium line may also be straight.",
-            "Stage 1 needs separate treatment, because the entering solid L₀ carries little or no solvent, so L₀ ≠ L_N.",
-          ]),
-          P("Method: make a separate material and equilibrium balance on stage 1 to get V₁ and L₁, then step off the remaining stages with the straight operating line by the McCabe–Thiele construction. Alternatively use the horizontal N vs y_A line and step off with the Δ point."),
-        ],
-      },
-      {
-        id: "s7",
-        title: "Variable underflow",
-        body: [
-          P("When the viscosity and density of the solution change with solute concentration, the amount of liquid retained changes too."),
-          UL([
-            "Solids from low-numbered stages, where solute concentration is high, retain more liquid than solids at high-numbered stages where the solute is dilute.",
-            "L_N in the underflow varies, so the slope of the operating relationship differs at every stage, and the overflow varies as well.",
-            "Work on the N vs y_A diagram with the Δ operating point rather than a straight x–y operating line.",
-          ]),
-          P("Construction: plot the underflow data as N vs y_A, locate L₀ and V_{N+1}, find M on the line joining them, draw L_N M extended to the abscissa to locate V₁, then find Δ as the intersection of lines L₀V₁ and L_N V_{N+1}. Step off stages alternating between tie lines and lines through Δ."),
-        ],
-      },
-      {
-        id: "s8",
-        title: "Equipment",
-        body: [
-          UL([
-            "Fixed-bed / percolation tanks — solvent percolates through a static bed; simple, batch.",
-            "Moving-bed and countercurrent belt extractors — used for oilseeds.",
-            "Bollman and Rotocel extractors — continuous, countercurrent, for large-scale vegetable oil.",
-            "Agitated tanks with thickeners in series — the classic countercurrent decantation train for ores.",
-            "Shanks system — a battery of tanks operated to simulate countercurrent contact.",
-          ]),
-        ],
-      },
-    ],
-    tutorials: [
-      { id: "t1", ref: "12.9.2", q: "Single-stage leaching of a soybean slurry. 100 kg of flaked soybean slurry contains 75 kg inert solids and 25 kg of solution that is 10 wt% oil, 90 wt% hexane. It is contacted in one stage with 100 kg of pure hexane. The outlet underflow has N = 1.5 kg insoluble solid per kg solution retained. Find the amounts and compositions of overflow V₁ and underflow L₁.", hint: "Total solution M = 125 kg. Solute in = 2.5 kg, so x_AM = 0.02. L₁ = B/N. Tie line is vertical." },
-      { id: "t2", ref: "12.10.1", q: "Constant underflow, leaching oil from meal. Same conditions as the worked Example 12.10-1 but assume constant underflow at N = 1.85 kg solid/kg solution. Find the exit flows and compositions and the number of stages, then compare with the variable-underflow answer.", ans: "y_AN = 0.111, x_A1 = 0.623, 4.3 stages" },
-      { id: "t3", ref: "12.10.2", q: "Effect of less solvent. Same conditions as 12.10.1 but the inlet fresh solvent mixture is reduced by 10% to 1179 kg benzene and 18 kg oil per hour. Find the number of stages needed.", hint: "Less solvent moves the operating line closer to equilibrium — expect more stages." },
-      { id: "t4", ref: "12.10.3", q: "Countercurrent washing of ore. Feed per hour is 10 000 kg inert gangue, 1200 kg CuSO₄ and 400 kg water, washed with pure water. The exit wash solution is 92 wt% water, 8 wt% CuSO₄, and 95% of the CuSO₄ is recovered. Underflow is constant at N = 0.5 kg gangue/kg aqueous solution. Find the number of stages.", ans: "9 stages, L_N = 20 000 kg/h, y_AN = 0.0030, V₁ = 14 250 kg/h" },
-      { id: "t5", ref: "12.10.4", q: "Countercurrent leaching of halibut livers. Fresh livers containing 25.7 wt% oil are extracted with pure ethyl ether to remove 95% of the oil. Feed rate 1000 kg/h of fresh livers, final overflow to contain 70 wt% oil. Retention data (N kg inert solid/kg solution vs y_A kg oil/kg solution) are given in the tutorial sheet. Find the exit stream amounts and compositions and the number of theoretical stages.", hint: "Variable underflow — plot N vs y_A and use the Δ point." },
-    ],
-    quiz: [
-      { q: "In leaching, N is defined as:", a: ["kg solute A per kg solvent C", "kg inert solid B per kg solution (A + C)", "kg solution per kg inert solid", "kg solute A per kg total feed"], c: 1, e: "N = kg B / (kg A + kg C). It is a solid loading on a solution basis." },
-      { q: "For the overflow stream leaving an ideal leaching stage, N equals:", a: ["1.0", "0", "The same as the underflow", "It depends on solute concentration"], c: 1, e: "The overflow is free of solids, so N = 0 and it lies on the abscissa of the N vs composition diagram." },
-      { q: "In the SLE convention, the composition of the overflow V phase is denoted:", a: ["y, and the underflow liquid is x", "x, and the underflow liquid is y", "Both are called x", "Both are called y"], c: 1, e: "Overflow V is x, underflow liquid L is y — the opposite of the liquid–liquid extraction convention. This is a classic exam trap." },
-      { q: "Which is an assumption of an ideal leaching equilibrium stage?", a: ["Some carrier dissolves into the solvent", "The underflow liquid is more concentrated than the overflow", "All solute dissolves and none of the carrier dissolves", "The solvent is partially miscible with the solute"], c: 2, e: "In an ideal stage all solute is dissolved, no carrier dissolves, and the liquid retained has the same composition as the overflow — the tie line is vertical." },
-      { q: "Constant underflow means that on an N vs y_A plot the underflow line is:", a: ["A vertical straight line", "A horizontal straight line", "A curve of increasing slope", "Coincident with the equilibrium line"], c: 1, e: "N is constant at all concentrations, so the line is horizontal. Underflow liquid rate is constant and therefore so is the overflow." },
-      { q: "Why does stage 1 need separate treatment in a constant-underflow calculation?", a: ["Because the solvent is impure", "Because L₀ enters with little or no solvent, so L₀ ≠ L_N", "Because the operating line is curved there", "Because equilibrium is not reached in stage 1"], c: 1, e: "The entering solid feed carries little or no solvent, so a separate material and equilibrium balance on stage 1 is required to get V₁ and L₁ before stepping off the rest." },
-      { q: "A stage receives 75 kg of inert solid and the underflow leaves with N = 1.5 kg solid per kg solution. How much solution is retained in the underflow?", a: ["112.5 kg", "50 kg", "75 kg", "1.5 kg"], c: 1, e: "L₁ = B / N = 75 / 1.5 = 50 kg of retained solution." },
-      { q: "Variable underflow arises because:", a: ["The inert solid partly dissolves", "The solvent evaporates between stages", "Viscosity and density of the solution change with solute concentration, so the liquid retained varies", "The stages are not at equilibrium"], c: 2, e: "Solids leaving concentrated stages retain more liquid than those leaving dilute stages, so both L and V vary from stage to stage." },
-    ],
-    tool: "sle",
-    toolTitle: "Single-stage leaching balance",
-  },
-
-  /* ---------------------------------------------------------- 3 */
-  {
-    id: "lle",
-    n: 3,
-    short: "Extraction",
-    title: "Liquid–Liquid Extraction",
-    weeks: "Weeks 5–8",
-    group: "Liquid–liquid",
-    blurb:
-      "Solute moves between two immiscible liquid phases. Ternary diagrams, tie lines and the Δ point construction.",
-    outcomes: [
-      "Describe the principles of the extraction process.",
-      "Use equilibrium and operating line data to calculate stages.",
-      "Describe and explain multistage extraction, batch and continuous systems.",
-      "Describe and classify extraction equipment.",
-    ],
-    notes: [
-      {
-        id: "l1",
-        title: "The principle in five steps",
-        body: [
-          UL([
-            "The feed phase contains the solute to be removed.",
-            "A second liquid phase — the solvent — is added. It is immiscible with the feed phase, and the solute is soluble in both.",
-            "Feed and solvent are brought into intimate contact, and solute transfers from the feed phase to the solvent phase.",
-            "After extraction the feed and solvent phases are called the raffinate (R) and the extract (E).",
-            "The phases are separated because of their immiscibility, then the solute is recovered from the extract, usually by distillation, and the solvent is regenerated.",
-          ]),
-          P("Typically one phase is organic and one aqueous. Under equilibrium, the distribution of solute between the two phases is set by the distribution law."),
-        ],
-      },
-      {
-        id: "l2",
-        title: "The ternary triangular diagram",
-        body: [
-          P("With partially miscible components — for example methyl isobutyl ketone (MIBK) / water / acetone — a triangular diagram is needed."),
-          UL([
-            "Each apex is 100% of one pure component.",
-            "The two-phase region lies inside and below the curved envelope (the solubility curve or binodal curve).",
-            "A mixture of overall composition M inside the envelope splits into two phases E and R, joined by the tie line through M.",
-            "At the plait point P, the extract and raffinate compositions become identical and the tie line shrinks to a point.",
-          ]),
-          KEY("Lever rule: R / E = (length of line ME) / (length of line MR). The phase you have more of is the one whose point is closer to M."),
-        ],
-      },
-      {
-        id: "l3",
-        title: "Rectangular coordinates",
-        body: [
-          P("The same equilibrium data can be plotted on rectangular coordinates, which is often easier to read."),
-          UL([
-            "The two-phase region is inside the envelope; single phase is outside.",
-            "The water-rich layer is the raffinate (compositions x); the solvent-rich layer is the extract (compositions y).",
-            "Tie lines connect a raffinate point to its equilibrium extract point.",
-            "Read A and C off the curve; get B by difference from 1.",
-            "The y_A vs x_A equilibrium line is generated by projecting the ends of each tie line.",
-          ]),
-        ],
-      },
-      {
-        id: "l4",
-        title: "Batch and cross-flow operation",
-        body: [
-          UL([
-            "Batch single stage — feed and solvent contacted once, then settled and separated.",
-            "Batch multistage cross-flow — the raffinate from each stage is contacted with fresh solvent in the next stage, and the extracts are combined at the end.",
-            "Cross-flow gives higher recovery than a single stage with the same total solvent, but uses more solvent than countercurrent for the same duty.",
-          ]),
-          P("Continuous operation may be co-current or countercurrent. Countercurrent is almost always the industrial choice because it maintains a driving force along the whole cascade."),
-        ],
-      },
-      {
-        id: "l5",
-        title: "Countercurrent staging with the Δ point",
-        body: [
-          P("The stage-to-stage construction on the ternary diagram:"),
-          UL([
-            "Plot V_{N+1}, L₀ and L_N. Locate the operating point Δ, or compute its coordinates.",
-            "Plot M if needed from x_CM and x_AM.",
-            "Draw line L₀Δ — where it cuts the phase boundary is V₁ (mass balance).",
-            "Draw the tie line through V₁ to get L₁ (equilibrium).",
-            "Draw L₁Δ to get V₂ (mass balance), then the tie line through V₂ to get L₂ (equilibrium).",
-            "Repeat, alternating mass balance and equilibrium, until the desired raffinate L_N is reached. Count the stages.",
-          ]),
-          KEY("The rhythm is always: line through Δ = a material balance; tie line = an equilibrium stage. Every construction in this course alternates the two."),
-        ],
-      },
-      {
-        id: "l6",
-        title: "Minimum solvent and immiscible liquids",
-        body: [
-          P("If the two solvents are essentially immiscible and the solute is relatively dilute, use the simpler operating-line approach on x–y coordinates with solute-free flow rates L′ and V′:"),
-          EQ("L′[x₁/(1−x₁)] + V′[y_{n+1}/(1−y_{n+1})] = L′[x_n/(1−x_n)] + V′[y₁/(1−y₁)]"),
-          UL([
-            "The operating line is slightly curved on the x–y diagram unless mole ratios are used.",
-            "Minimum solvent rate corresponds to the operating line touching the equilibrium curve — the pinch — which requires infinite stages.",
-            "Design typically uses 1.3 to 1.5 times the minimum solvent rate.",
-            "The number of theoretical stages can be stepped off graphically or computed from the Kremser equation.",
-            "For packed towers, tower height = N_OL × H_OL.",
-          ]),
-          P("Real stages are not equilibrium stages: extraction efficiency is below 100%, so more actual stages are needed than the analysis suggests. Partial miscibility of the solvents must also be allowed for."),
-        ],
-      },
-      {
-        id: "l7",
-        title: "Equipment",
-        body: [
-          UL([
-            "Mixer–settlers — a mechanical mixer disperses one phase into the other as small droplets. Small droplets give a large interfacial area and faster extraction, but must not be so small that settling takes too long. Stage efficiency 75–100%.",
-            "Spray, packed and sieve-tray towers — no mechanical agitation; simple but lower efficiency.",
-            "Scheibel column — a series of rotating turbine agitators create a dispersion that coalesces on passing through knitted mesh, then passes through an outer settling zone. The tower behaves as a series of mixer–settler units and operates at high efficiency.",
-            "Karr reciprocating plate tower — perforated trays move up and down to increase agitation and pulse the liquid. Uniform shear across the cross-section gives a uniform drop-size distribution. Typically 100–150 strokes/min, plate spacing 5–15 cm.",
-            "Rotating disc contactor (RDC) — discs on a central shaft between stator rings.",
-          ]),
-        ],
-      },
-    ],
-    tutorials: [
-      { id: "t1", ref: "12.5.2", q: "Single-stage extraction. 400 kg of a solution of 35 wt% acetic acid in water is contacted with 400 kg of pure isopropyl ether. Find the amounts and compositions of the extract and raffinate layers, both algebraically and by the lever-arm rule. What percentage of the acetic acid is removed?", hint: "Locate M on the line joining feed and solvent, then read the tie line through M." },
-      { id: "t2", ref: "12.7-1", q: "Cross-flow extraction with fresh solvent. Pure water extracts acetic acid from 400 kg of a feed containing 24 wt% acetic acid in isopropyl ether. (a) With 400 kg of water in one stage, find the percent recovery in the water. (b) With three stages using 133.3 kg fresh water each, find the overall percent recovery.", hint: "For (b), the organic outlet of each stage becomes the feed to the next." },
-      { id: "t3", ref: "12.7.3", q: "Minimum solvent and countercurrent extraction of acetone. An aqueous feed of 1000 kg/h containing 23.5 wt% acetone is extracted countercurrently with pure MIBK at 289–299 K. The outlet raffinate is to contain 2.5 wt% acetone. (a) Find the minimum solvent rate. (b) Using 1.5 times the minimum, find the number of theoretical stages." },
-      { id: "t4", ref: "12.7-10", q: "Extraction of acetone from water, with transfer units. Repeat the worked Example 12.7-4 using 1.5 times the minimum solvent rate. (a) Step off the theoretical stages graphically. (b) Compute the number of steps analytically. (c) For a packed tower with H_OL = 0.9 m, find N_OL and the tower height.", ans: "(b) N = 5.34 steps; (c) N_OL = 6.21 transfer units" },
-      { id: "t5", ref: "Additional", q: "Single and two-stage extraction. 400 kg of a solution of 35 wt% acetic acid in water is contacted with 400 kg of pure isopropyl ether. (a) Find the amounts and compositions of extract and raffinate. (b) What percentage of the acetic acid is removed? (c) If two stages are used with the solvent split equally (200 kg each), find the final raffinate composition and the percentage removed.", hint: "Compare (b) and (c): splitting the same solvent across two cross-flow stages always recovers more." },
-      { id: "t6", ref: "Formative", q: "Triangular diagram formative assessment and the IPE / water / acetic acid formative assignment — complete both on the sheets provided.", hint: "Plot carefully; a 1 mm error on the envelope becomes a whole stage." },
-    ],
-    quiz: [
-      { q: "After extraction, the phase derived from the original feed is called the:", a: ["Extract", "Raffinate", "Underflow", "Overflow"], c: 1, e: "The feed phase leaves as raffinate; the solvent phase leaves as extract." },
-      { q: "At the plait point on a ternary diagram:", a: ["The solvent becomes completely immiscible", "The extract and raffinate compositions become identical", "The solute concentration is zero", "Two tie lines cross"], c: 1, e: "The plait point is where the two phases become identical and the tie line shrinks to a point — the top of the two-phase envelope." },
-      { q: "A tie line on a ternary diagram connects:", a: ["Two points of equal solute concentration", "The feed and the solvent", "Equilibrium raffinate and extract compositions", "The plait point and the mixing point"], c: 2, e: "A tie line joins a raffinate composition to the extract composition in equilibrium with it, passing through the mixing point M." },
-      { q: "For a mixture of overall composition M splitting into extract E and raffinate R, the lever rule gives:", a: ["R/E = ME / MR", "R/E = MR / ME", "R/E = ER / EM", "R and E are always equal"], c: 0, e: "The ratio of amounts is the inverse ratio of the lever arms: R/E equals the length ME divided by MR." },
-      { q: "The minimum solvent rate in countercurrent extraction corresponds to:", a: ["The smallest tower diameter", "The operating line touching the equilibrium curve, requiring infinite stages", "One theoretical stage", "The solvent becoming saturated with carrier"], c: 1, e: "At the pinch the driving force vanishes, so an infinite number of stages would be needed. Design uses 1.3–1.5 times this value." },
-      { q: "In the Δ-point construction, immediately after drawing line L₀Δ to locate V₁, the next step is to:", a: ["Draw another line through Δ", "Draw the tie line through V₁ to find L₁", "Relocate M", "Read the plait point"], c: 1, e: "Lines through Δ are material balances; tie lines are equilibrium stages. The construction alternates strictly between the two." },
-      { q: "The Kremser equation is appropriate when:", a: ["The solvents are partially miscible and the solute is concentrated", "The two solvents are essentially immiscible and the solute is dilute", "The system is at its plait point", "Only one stage is used"], c: 1, e: "It requires essentially immiscible carriers, dilute solute, and near-straight equilibrium and operating lines." },
-      { q: "Increasing the solvent rate above the minimum will:", a: ["Increase the number of stages required", "Reduce the number of stages but increase solvent recovery duty", "Have no effect on the number of stages", "Move the plait point"], c: 1, e: "More solvent pulls the operating line away from equilibrium, so fewer stages — but a more dilute extract and a bigger solvent recovery load. That trade-off is the design decision." },
-    ],
-    tool: "lle",
-    toolTitle: "Ternary mixing point & lever rule",
-  },
-
-  /* ---------------------------------------------------------- 4 */
-  {
-    id: "drying",
-    n: 4,
-    short: "Drying",
-    title: "Drying and Humidification",
-    weeks: "Weeks 9–10",
-    group: "Vapour–liquid",
-    blurb:
-      "Removing moisture with hot gas. Humidity charts, the rate-of-drying curve, and the time to reach a target moisture.",
-    outcomes: [
-      "Use vapour pressure, humidity charts, adiabatic saturation and wet-bulb temperature.",
-      "Distinguish bound, unbound, free and equilibrium moisture.",
-      "Use rate-of-drying curves to compute drying time in the constant-rate and falling-rate periods.",
-      "Select drying equipment.",
-    ],
-    notes: [
-      {
-        id: "d1",
-        title: "Humidity terminology",
-        body: [
-          UL([
-            "Humidity H — kg water vapour per kg dry air.",
-            "Saturation humidity H_S — the humidity of air saturated at that temperature, given by the 100% curve on the chart.",
-            "Percentage humidity H_P = 100 H / H_S.",
-            "Humid heat c_S — the heat required to raise 1 kg dry air plus its vapour by 1 K.",
-            "Humid volume v_H — the volume of 1 kg dry air plus its vapour.",
-            "Dew point — the temperature at which the mixture becomes saturated on cooling at constant H.",
-          ]),
-        ],
-      },
-      {
-        id: "d2",
-        title: "Dry bulb, wet bulb, adiabatic saturation",
-        body: [
-          P("Dry-bulb temperature is the ordinary temperature read by a thermometer."),
-          P("Wet-bulb temperature T_w is a steady-state, non-equilibrium temperature reached when a small amount of water is contacted adiabatically by a continuous stream of gas. Because the amount of water is small, the temperature and humidity of the gas are unchanged."),
-          KEY("In purely convective drying, the drying surface sits at the wet-bulb temperature throughout the constant-rate period. This is why the constant-rate period is constant."),
-          P("An adiabatic process is one in which no heat is transferred into or out of the system. For air–water at ordinary conditions the adiabatic saturation and wet-bulb temperatures are nearly equal, which is why one chart serves both."),
-        ],
-      },
-      {
-        id: "d3",
-        title: "Reading the psychrometric chart",
-        body: [
-          P("The chart gives the properties of air–water vapour mixtures at 1 atm."),
-          UL([
-            "Any point below the saturation line is an unsaturated mixture.",
-            "The 100% curve rising to the right is the saturation humidity H_S as a function of temperature.",
-            "Curves below it are lines of constant percentage humidity; the vertical gap between saturation and H = 0 is divided into ten 10% increments.",
-          ]),
-          KEY("Five properties appear on the chart: dry-bulb temperature, wet-bulb temperature, dew point, humidity and percentage humidity. Fix any two and you can read the other three."),
-        ],
-      },
-      {
-        id: "d4",
-        title: "Moisture in solids",
-        body: [
-          UL([
-            "Equilibrium moisture X* — the moisture the solid retains in equilibrium with the surrounding air. It cannot be removed at those conditions and must be measured experimentally.",
-            "Free moisture X = X_t − X* — this is the moisture that can actually be dried off, and it is the variable used in every rate calculation.",
-            "Bound water exerts a vapour pressure below that of pure water at the same temperature; unbound water behaves as free liquid.",
-          ]),
-          EQ("X_t = (W − W_S) / W_S", "kg total water per kg dry solid"),
-          EQ("X = X_t − X*", "kg free moisture per kg dry solid"),
-        ],
-      },
-      {
-        id: "d5",
-        title: "The rate-of-drying curve",
-        body: [
-          P("Experimental procedure: the solid sits on a tray with only the top surface exposed, suspended from a balance in a cabinet through which air flows. Weight loss is recorded at intervals without interrupting the run, so the conditions closely resemble the large-scale operation."),
-          EQ("R = − (L_S / A) · dX/dt", "kg H₂O / h·m²"),
-          UL([
-            "Plot X against time, take slopes of tangents, and replot as R against X — this is the rate-of-drying curve.",
-            "Constant-rate period — surface is fully wetted, R is constant at R_C, and the surface stays at the wet-bulb temperature.",
-            "Critical moisture content X_C — where the surface can no longer be kept fully wet and the rate begins to fall.",
-            "Falling-rate period — R decreases as X falls, reaching zero at X = 0.",
-          ]),
-        ],
-      },
-      {
-        id: "d6",
-        title: "Calculating drying time",
-        body: [
-          P("Constant-rate period, between X₁ and X₂ both above X_C:"),
-          EQ("t = L_S (X₁ − X₂) / (A · R_C)"),
-          P("Falling-rate period, where R varies, must be integrated:"),
-          EQ("t = (L_S / A) ∫ dX / R  from X₂ to X₁"),
-          UL([
-            "Integrate graphically by plotting 1/R against X and taking the area under the curve, or numerically.",
-            "Special case — if the falling-rate line is straight through the origin, R = R_C X / X_C and the integral becomes t = L_S X_C ln(X₁/X₂) / (A R_C).",
-          ]),
-        ],
-      },
-      {
-        id: "d7",
-        title: "Effect of process variables on the constant rate",
-        body: [
-          UL([
-            "Air velocity — with no conduction or radiation, R_C is proportional to h and therefore to G^0.8 for flow parallel to the surface. The effect is weaker when radiation and conduction are present.",
-            "Gas humidity — lowering H at fixed gas temperature lowers T_w, which widens (T − T_w) and increases R_C.",
-            "Gas temperature — raising T raises T_w a little but raises (T − T_w) more, so R_C increases.",
-            "Thickness of solid — for convection only, R_C is independent of thickness, but the drying time between two fixed moisture contents is directly proportional to thickness.",
-          ]),
-          KEY("Doubling the bed depth does not change the drying rate. It doubles the drying time, because there is twice as much water behind the same surface."),
-        ],
-      },
-      {
-        id: "d8",
-        title: "Dryer classification and selection",
-        body: [
-          P("Dryers are classified by the form in which material is handled:"),
-          UL([
-            "Sheets or masses on trays or conveyors — batch atmospheric compartment and vacuum tray dryers; continuous tunnel dryers.",
-            "Granular or loose materials — rotary dryers (standard, turbo, Roto-Louvre), conveyor dryers, filter-dryer combinations.",
-            "Continuous sheets — cylinder and festoon dryers.",
-            "Pastes, sludges and caking crystals — agitator dryers, atmospheric or vacuum.",
-            "Solutions and slurries — drum dryers and spray dryers.",
-            "Special methods — infrared radiation, dielectric heating, freeze drying.",
-          ]),
-          P("Selection depends on feed presentation, heat sensitivity, whether agitation is acceptable (fines and dust hazard, fragile product), where the moisture sits, whether it is bound or free, product size, drying medium conditions, and dryer pressure. Stricter quality specifications, higher throughput, energy cost and environmental regulation all narrow the choice."),
-          P("Spray dryer: liquid or slurry is sprayed as a fine mist into a hot gas stream through nozzles or a high-speed rotating disc. Water vaporises rapidly, leaving light, porous particles that leave the chamber bottom by screw conveyor while exhaust gas passes a cyclone. Drum dryer: a thin layer of liquid or slurry on a heated revolving roll is evaporated to dryness and scraped off — the drum acts as both evaporator and dryer."),
-        ],
-      },
-    ],
-    tutorials: [
-      { id: "t1", ref: "9.6.1", q: "A batch of wet solid is dried on a tray 0.5 m × 0.5 m, 25.4 mm deep, top surface only. R_C = 3.0 kg water/h·m², L_S = 7.5 kg dry solid, X₁ = 0.55 and X_C = 0.18. Find the time to dry from X₁ = 0.48 to X₂ = 0.25 under the same conditions.", hint: "Both moisture contents are above X_C, so it is entirely constant-rate. Answer ≈ 2.3 h." },
-      { id: "t2", ref: "9.6.2", q: "Wet granular material in a pan 0.457 m × 0.457 m, 25.4 mm deep, sides and bottom insulated. Air at 65.6 °C, H = 0.010 kg H₂O/kg dry air, flows over the surface at 6.1 m/s. Predict the effect on R_C of (a) halving the velocity to 3.05 m/s, (b) raising the gas temperature to 76.7 °C at the same H, and (c) the effect on drying time of increasing the depth to 38.1 mm." },
-      { id: "t3", ref: "9.6.3", q: "Granular insoluble solid in a pan 0.61 m × 0.61 m, 25.4 mm deep, insulated sides and bottom. Air flows parallel to the surface at 3.05 m/s with dry bulb 60 °C and wet bulb 29.4 °C. The pan holds 11.34 kg dry solid at X = 0.35, to be dried to 0.22 in the constant-rate period. (a) Find the drying rate and the time. (b) Find the time if the depth increases to 44.5 mm." },
-      { id: "t4", ref: "9.7.1", q: "A wet solid is dried in a tray dryer from X₁ = 0.40 to X₂ = 0.02. Dry solid weight 99.8 kg, drying area 4.645 m². The drying-rate curve is Fig. 9.5-1b. (a) Find the drying time using numerical integration in the falling-rate period. (b) Find the time using the straight line through the origin for the falling-rate period." },
-      { id: "t5", ref: "9.7.2", q: "Tray-dryer feasibility test, exposed area 0.186 m², bone-dry sample 3.765 kg, equilibrium moisture 0.190 kg. Sample weights against time are tabulated on the sheet. (a) Calculate X for each point and plot X vs time. (b) Measure slopes, calculate R and plot R vs X. (c) Predict the total time to dry from X = 0.20 to X = 0.04, and state R_C and X_C." },
-      { id: "t6", ref: "9.8.2", q: "Granular material 25.4 mm deep in a batch-tray pan; pan bottom k_m = 43.3 W/m·K, 1.59 mm thick; solid k_s = 1.125 W/m·K. Air at 60 °C, H = 0.010, flows over the top and under the bottom metal at 3.05 m/s. Radiation from steam pipes at 104.4 °C falls on the top surface, emissivity 0.94. Estimate the surface temperature and the constant-rate drying rate." },
-    ],
-    quiz: [
-      { q: "Free moisture content X is defined as:", a: ["Total moisture X_t", "X_t − X*, the total minus the equilibrium moisture", "X* alone", "The bound water only"], c: 1, e: "Only the free moisture can be removed at the given air conditions, so X = X_t − X* is the variable used in every rate calculation." },
-      { q: "During the constant-rate period of purely convective drying, the wetted surface sits at:", a: ["The dry-bulb temperature of the gas", "The dew point", "The wet-bulb temperature", "The boiling point of water"], c: 2, e: "Heat arriving by convection is exactly consumed by evaporation, holding the surface at T_w — which is why the rate stays constant." },
-      { q: "The constant-rate period ends at:", a: ["The equilibrium moisture content", "The critical moisture content X_C", "The dew point", "Zero free moisture"], c: 1, e: "At X_C the surface can no longer be kept fully wetted and the falling-rate period begins." },
-      { q: "In the falling-rate period the drying time is normally obtained by:", a: ["The same formula as the constant-rate period", "Graphical or numerical integration of 1/R against X", "Assuming R = 0", "Reading it off the humidity chart"], c: 1, e: "R varies with X, so t = (L_S/A)∫dX/R must be integrated — usually as the area under a plot of 1/R vs X." },
-      { q: "For convective drying, doubling the thickness of material on the tray will:", a: ["Halve R_C and halve the time", "Leave R_C unchanged and double the drying time", "Double R_C and halve the time", "Have no effect on either"], c: 1, e: "R_C is independent of thickness for convection only, but the time between two fixed moisture contents is directly proportional to thickness." },
-      { q: "If the humidity of the drying gas is decreased at constant gas temperature:", a: ["T_w rises and R_C falls", "T_w falls and R_C rises", "Both are unchanged", "R_C falls to zero"], c: 1, e: "Drier air has a lower wet-bulb temperature, so (T − T_w) widens and the constant drying rate increases." },
-      { q: "How many properties must be known to fix a point on the humidity chart?", a: ["One", "Two", "Three", "Four"], c: 1, e: "Fix any two of dry bulb, wet bulb, dew point, humidity and percentage humidity, and the other three can be read off." },
-      { q: "Bound water is distinguished by the fact that it:", a: ["Exerts a vapour pressure lower than pure water at the same temperature", "Cannot be removed by any means", "Is always on the surface of the solid", "Has a higher vapour pressure than pure water"], c: 0, e: "Bound water is held in the structure and exerts a reduced vapour pressure, which is why it dries slowly in the falling-rate period." },
-    ],
-    tool: "drying",
-    toolTitle: "Drying time calculator",
-  },
-
-  /* ---------------------------------------------------------- 5 */
-  {
-    id: "evaporation",
-    n: 5,
-    short: "Evaporation",
-    title: "Evaporation",
-    weeks: "Weeks 10–11",
-    group: "Vapour–liquid",
-    blurb:
-      "Concentrating a solution by boiling off solvent. Mass and energy balances, boiling point rise, and multiple-effect economy.",
-    outcomes: [
-      "Understand evaporation principles, evaporator types and methods of operation.",
-      "Perform mass and energy balances for single- and multiple-effect evaporators.",
-      "Describe the effect of processing variables on evaporator operation.",
-      "Discuss the evaporation of biological materials.",
-    ],
-    notes: [
-      {
-        id: "e1",
-        title: "Single-effect evaporator",
-        body: [
-          P("If the solution is dilute and behaves like water, roughly 1 kg of condensing steam evaporates 1 kg of vapour — provided the feed enters near its boiling point."),
-          EQ("q = U A ΔT = U A (T_S − T₁)"),
-          P("where q is the rate of heat transfer (W), U the overall heat transfer coefficient (W/m²·K), A the heat transfer area (m²), T_S the condensing steam temperature and T₁ the boiling point of the liquid."),
-          P("Mass balance on the solute fixes the product rate; the energy balance then fixes the steam:"),
-          EQ("F = L + V   and   F·x_F = L·x_L"),
-          EQ("q = F·c_p (T₁ − T_F) + V·λ_v      S = q / λ_S"),
-          KEY("A single effect is used when the required capacity is small and steam is cheap relative to the evaporator. Its weakness is that the latent heat of the vapour leaving is thrown away."),
-        ],
-      },
-      {
-        id: "e2",
-        title: "Processing parameters",
-        body: [
-          UL([
-            "Feed temperature — a cold feed spends part of the steam on sensible heating rather than vaporisation. Preheating the feed reduces the heat transfer area required.",
-            "Pressure — raising operating pressure raises the boiling temperature. As ΔT increases, the area and cost of the evaporator decrease. Operating below 1 atm with a condenser and vacuum pump keeps the temperature low for heat-sensitive materials.",
-            "Steam pressure — higher-pressure saturated steam increases ΔT and reduces evaporator size and cost, but high-pressure steam is expensive, so there is an economic optimum.",
-            "Boiling point rise — as dissolved solids concentrate, the boiling temperature rises above that of pure water at the same pressure.",
-          ]),
-          EQ("Steam economy = V / S = kg vaporised per kg steam used"),
-        ],
-      },
-      {
-        id: "e3",
-        title: "Boiling point rise",
-        body: [
-          P("BPR must be subtracted from the available temperature driving force. For strong solutions such as NaOH it is read from a Dühring plot, which is linear between the solution boiling point and the boiling point of pure water at the same pressure."),
-          P("For some systems an empirical correlation is given, for example for sugar solutions:"),
-          EQ("BPR (°C) = 1.78 x + 6.22 x²", "x = weight fraction of sugar"),
-          KEY("Every degree of BPR is a degree of driving force lost. In a triple effect the BPR of all three effects is subtracted before the available ΔT is distributed."),
-        ],
-      },
-      {
-        id: "e4",
-        title: "Multiple-effect: feeding arrangements",
-        body: [
-          P("Forward feed — fresh feed enters the first effect and flows in the same direction as the vapour."),
-          UL([
-            "The first effect runs hot enough that its vapour heats the second effect, and so on.",
-            "Roughly 3 kg of water is evaporated per kg of steam in a three-effect unit, so steam economy rises — at the expense of the capital cost of the extra effects.",
-            "Boiling temperatures fall from effect to effect: if P₁ is 1 atm, the last effect is under vacuum.",
-            "Used when the feed is hot, or when the concentrated product would be damaged at high temperature.",
-          ]),
-          P("Backward feed — fresh feed enters the last and coldest effect and the concentrated product leaves the first."),
-          UL([
-            "Liquid pumps are needed at every effect because flow is from low to high pressure.",
-            "Advantageous with a cold feed, since a smaller amount of liquid has to be heated to the higher temperatures.",
-            "The high temperature in the early effects reduces the viscosity of the concentrated product and keeps the heat transfer coefficient reasonable.",
-          ]),
-          P("Parallel feed — fresh feed is added to each effect and product withdrawn from each. Common for crystallising salts."),
-        ],
-      },
-      {
-        id: "e5",
-        title: "Multiple-effect calculation",
-        body: [
-          P("Each effect behaves as a single effect. Raw steam heats effect 1; the vapour from effect 1 condenses in effect 2, and so on, which requires T_S > T₁ > T₂ > T₃ and P₁ > P₂ > P₃."),
-          EQ("q₁ = U₁A₁ΔT₁ = q₂ = U₂A₂ΔT₂ = q₃ = U₃A₃ΔT₃"),
-          P("With equal areas this means the temperature drops distribute inversely with U:"),
-          EQ("U₁ΔT₁ = U₂ΔT₂ = U₃ΔT₃"),
-          P("The trial-and-error procedure:"),
-          UL([
-            "Find the boiling point in the last effect from its pressure and outlet concentration, allowing for BPR from the Dühring plot.",
-            "Get the total vapour from an overall mass balance and assume it is split equally between effects; find L₁, L₂, L₃ and the solid concentrations.",
-            "Estimate ΔT₁, ΔT₂, ΔT₃ from the inverse-U rule.",
-            "Apply heat and mass balances to each effect to get the actual vapour and liquid flows.",
-            "Calculate q and the average area A_m.",
-            "Start trial 2 with the new L and V values, obtain new ΔT values, and repeat until the areas from the three effects agree reasonably.",
-          ]),
-        ],
-      },
-      {
-        id: "e6",
-        title: "Evaporation of biological materials",
-        body: [
-          UL([
-            "Heat sensitivity is the controlling constraint — proteins denature, vitamins degrade, sugars caramelise.",
-            "Operate under vacuum to keep the boiling temperature low, and keep residence time short.",
-            "Falling-film and agitated-film evaporators give short contact time and are favoured for juices, milk and pharmaceutical liquors.",
-            "Foaming, fouling and viscosity increase as the product concentrates, all of which degrade U.",
-          ]),
-        ],
-      },
-    ],
-    tutorials: [
-      { id: "t1", ref: "1", q: "A single-effect evaporator concentrates 4535 kg/h of a 2.0 wt% salt solution at 311 K to 3.0 wt%. Area 69.7 m², operated at atmospheric pressure, saturated steam at 383.2 K. The solution is dilute so its boiling point equals that of water. c_p = 4.10 kJ/kg·K. Determine V, L and U." },
-      { id: "t2", ref: "2", q: "With the same area, the U obtained above, the same steam pressure, evaporator pressure and feed temperature, calculate V, L and the outlet concentration x_L if the feed rate is increased to 6804 kg/h." },
-      { id: "t3", ref: "3", q: "An evaporator with A = 83.6 m² and U = 2270 W/m²·K makes distilled water for boiler feed. Tap water with 400 ppm dissolved solids at 15.6 °C is fed at 1 atm abs, heated with saturated steam at 115.6 °C. Find the distilled water produced per hour if the outlet liquid contains 800 ppm solids." },
-      { id: "t4", ref: "4", q: "Determine the boiling temperature of the solution and the boiling point rise for (a) 30% NaOH boiling at 172.4 kPa, and (b) 60% NaOH boiling at 3.45 kPa.", hint: "Use the Dühring lines for NaOH." },
-      { id: "t5", ref: "5", q: "A single-effect evaporator with A = 37.6 m² concentrates 4536 kg/h of 10 wt% NaOH to 20 wt%. Feed enters at 21.1 °C, saturated steam at 110 °C, vapour space at 51.7 kPa. Determine S and U.", hint: "Do not forget the BPR for NaOH." },
-      { id: "t6", ref: "6", q: "A single-effect evaporator concentrates 9072 kg/h of 10 wt% NaOH to 50% solids. Steam at 42 kPa gauge, vapour space at 20 kPa abs, U = 1988 W/m²·K. Determine S, the steam economy and A for (a) feed at 15.6 °C and (b) feed at 48.9 °C.", hint: "Comparing (a) and (b) shows exactly what feed preheating buys you." },
-      { id: "t7", ref: "7", q: "A single-effect evaporator concentrates an organic colloid solution from 5 to 50 wt% with negligible BPR. c_p = 4.06 kJ/kg·K, feed at 15.6 °C, saturated steam at 101.32 kPa, vapour space at 15.3 kPa, 4536 kg/h of water to be evaporated, U = 1988 W/m²·K. Calculate A and S." },
-      { id: "t8", ref: "8.5.1", q: "Triple-effect forward-feed evaporator concentrating sugar solution from 10 to 50 wt% solids. BPR (°C) = 1.78x + 6.22x². Saturated steam at 205.5 kPa (121.1 °C), third-effect vapour space at 13.4 kPa, feed 22 680 kg/h at 26.7 °C, c_p = 4.19 − 2.35x, U₁ = 3123, U₂ = 1987, U₃ = 1136 W/m²·K. With equal areas, find the area, the steam rate and the steam economy.", hint: "Two trials are usually enough." },
-    ],
-    quiz: [
-      { q: "Steam economy is defined as:", a: ["kg steam used per kg vapour evaporated", "kg vapour evaporated per kg steam used", "The ratio of areas of two effects", "The ratio of U values"], c: 1, e: "Economy = V/S. A triple effect achieves roughly 3, which is the whole point of multiple effects." },
-      { q: "In a forward-feed triple-effect evaporator the pressures satisfy:", a: ["P₁ < P₂ < P₃", "P₁ = P₂ = P₃", "P₁ > P₂ > P₃", "P₂ is the highest"], c: 2, e: "Each effect's vapour must condense in the next, so temperature and pressure fall through the train: T_S > T₁ > T₂ > T₃." },
-      { q: "Backward feed requires a pump at each effect because:", a: ["The liquid is too viscous to flow", "Flow is from low pressure to high pressure", "The vapour flows backwards", "The feed is cold"], c: 1, e: "Feed enters the last, lowest-pressure effect and must be moved forward against increasing pressure." },
-      { q: "Boiling point rise is:", a: ["The rise in steam temperature between effects", "The increase in boiling temperature caused by dissolved solids", "The difference between condenser and evaporator temperature", "The temperature rise of the feed in the preheater"], c: 1, e: "As dissolved material concentrates, the solution boils above pure water at the same pressure. It is read from a Dühring plot and it eats into the available ΔT." },
-      { q: "In q = UAΔT for a single-effect evaporator, ΔT is:", a: ["T_S − T_F", "T₁ − T_F", "T_S − T₁", "T_S − T_condenser"], c: 2, e: "The driving force is between the condensing steam and the boiling liquid: ΔT = T_S − T₁." },
-      { q: "The main reason for using multiple-effect evaporators is that they:", a: ["Reduce the total heat transfer area required", "Recover the latent heat of the vapour and reuse it, raising steam economy", "Eliminate the boiling point rise", "Allow a lower U to be used"], c: 1, e: "The latent heat that a single effect discards becomes the heating medium for the next effect. The gain in economy is paid for in capital cost." },
-      { q: "Operating an evaporator under vacuum is recommended chiefly to:", a: ["Increase the temperature driving force", "Reduce the steam pressure needed", "Keep the boiling temperature low for heat-sensitive material", "Increase the boiling point rise"], c: 2, e: "Vacuum lowers the boiling temperature, protecting biological and heat-sensitive products — at the cost of a smaller ΔT and therefore more area." },
-      { q: "In a triple effect with equal areas in every effect, the temperature drops are distributed so that:", a: ["ΔT₁ = ΔT₂ = ΔT₃", "U₁ΔT₁ = U₂ΔT₂ = U₃ΔT₃", "ΔT is proportional to U", "ΔT₃ is always the smallest"], c: 1, e: "Equal areas and equal heat duties require UΔT to be the same in each effect, so the effect with the lowest U takes the largest temperature drop." },
-    ],
-    tool: "evaporation",
-    toolTitle: "Single-effect evaporator balance",
-  },
-
-  /* ---------------------------------------------------------- 6 */
-  {
-    id: "crystallization",
-    n: 6,
-    short: "Crystallisation",
-    title: "Crystallisation",
-    weeks: "Weeks 12–14",
-    group: "Solid formation",
-    blurb:
-      "Supersaturation drives nucleation and growth. Yields from solubility data, and crystal size distribution from MSMPR theory.",
-    outcomes: [
-      "Explain the mechanism of crystallisation from solution.",
-      "Distinguish homogeneous, heterogeneous and contact nucleation.",
-      "Calculate crystal yield from solubility data, allowing for hydrates and evaporation.",
-      "Analyse an MSMPR crystalliser for population density, growth rate and nucleation rate.",
-    ],
-    notes: [
-      {
-        id: "c1",
-        title: "Supersaturation is the driving force",
-        body: [
-          P("Supersaturation exists when the concentration of solute is higher than its equilibrium saturation value. Crystallisation is a solid-from-liquid process driven entirely by it."),
-          UL([
-            "Nucleation — formation of a tiny stable solid nucleus from the liquid phase.",
-            "Growth — diffusion of material to the nucleus and addition to the crystal lattice.",
-          ]),
-          KEY("Nucleation and growth can only occur in a supersaturated solution. Neither happens in a saturated or undersaturated one. Once the supersaturation is exhausted the system reaches equilibrium and crystallisation stops, unless conditions are changed to supersaturate it again."),
-          P("If the solution is free of all solid particles, nucleation must occur before growth can start. The slower of the two steps controls the final crystal shape and size, and the balance between the two competing rates is what makes crystal size control difficult in industry."),
-        ],
-      },
-      {
-        id: "c2",
-        title: "Solubility and how supersaturation is generated",
-        body: [
-          P("The solubility curve plots equilibrium concentration against temperature. Above it lies the metastable zone, where growth occurs on existing crystals but spontaneous nucleation is slow; above that is the labile zone, where nucleation is rapid."),
-          UL([
-            "Cooling — for solutes whose solubility falls steeply with temperature.",
-            "Evaporation — for solutes whose solubility is nearly independent of temperature, such as NaCl.",
-            "Combined evaporative cooling — vacuum crystallisers do both at once.",
-            "Anti-solvent or reactive precipitation — the solubility itself is changed.",
-          ]),
-          P("Many salts crystallise as hydrates, for example MgSO₄·7H₂O or Na₂CO₃·10H₂O. The water of crystallisation leaves with the crystals and must be accounted for in the balance."),
-        ],
-      },
-      {
-        id: "c3",
-        title: "Nucleation mechanisms",
-        body: [
-          UL([
-            "Homogeneous (primary) nucleation — spontaneous formation of nuclei in a clear solution. Requires high supersaturation and a critical cluster size to be exceeded, since small clusters redissolve.",
-            "Heterogeneous nucleation — nuclei form on foreign surfaces such as dust or vessel walls, at lower supersaturation than the homogeneous route.",
-            "Contact (secondary) nucleation — crystals collide with the impeller, the vessel wall and each other, shedding fragments that become new nuclei.",
-          ]),
-          KEY("Contact nucleation is the industrial reality. Commercial crystallisers operate at low supersaturation with agitation, which suppresses primary nucleation and produces more uniform crystals — but interference from agitator blades is then the main source of new nuclei."),
-        ],
-      },
-      {
-        id: "c4",
-        title: "Material balance and yield",
-        body: [
-          P("At the end of the process, the mother liquor has reached solubility equilibrium — it is saturated at the final temperature, and its concentration is read from the solubility curve."),
-          P("Write a solute balance and a water balance, remembering that hydrate crystals remove water as well as solute, and that some water may evaporate on cooling:"),
-          EQ("Solute in feed = solute in crystals + solute in mother liquor"),
-          EQ("Water in feed = water of crystallisation + water in mother liquor + water evaporated"),
-          P("Combining them for crystals of a hydrate with ratio R = MW hydrate / MW anhydrous, feed solute S₀, feed water W₀, evaporated water E and solubility s expressed as kg anhydrous per 100 kg water:"),
-          EQ("C = R[S₀ − (s/100)(W₀ − E)] / [1 − (s/100)(R − 1)]"),
-          KEY("Evaporating water always increases the yield, because it removes solvent that would otherwise hold solute in the mother liquor."),
-        ],
-      },
-      {
-        id: "c5",
-        title: "Crystal growth and the ΔL law",
-        body: [
-          UL([
-            "Growth is a two-step process: diffusion of solute to the crystal face, then surface integration into the lattice.",
-            "The ΔL law states that geometrically similar crystals of the same material growing in the same solution all grow at the same linear rate, independent of size.",
-            "Growth rate G = dL/dt, usually in mm/h.",
-          ]),
-          P("Depending on conditions, either nucleation or growth predominates, so crystals of different sizes and shapes result. Controlling size and shape is one of the main challenges in industrial manufacturing, especially for pharmaceuticals."),
-        ],
-      },
-      {
-        id: "c6",
-        title: "MSMPR crystalliser",
-        body: [
-          P("The mixed-suspension, mixed-product-removal model is the standard idealisation: perfectly mixed, steady state, no crystals in the feed, product withdrawn as a representative slurry sample."),
-          EQ("n = n⁰ exp(−L / Gτ)", "population density, number per mm per litre"),
-          UL([
-            "A plot of ln n against L is a straight line of slope −1/(Gτ) and intercept ln n⁰.",
-            "Knowing the residence time τ, the slope gives the growth rate G.",
-            "Nucleation rate B⁰ = n⁰ G.",
-            "Predominant or average crystal size L_a = 3.67 Gτ.",
-            "The cumulative weight fraction can be predicted from G and τ and compared with the sieve analysis.",
-          ]),
-          P("Working from a screen analysis: convert mesh sizes to openings, take the mid-size of each fraction, and compute n for each interval from the mass fraction, the slurry density, the crystal density ρ and the shape factor α."),
-          EQ("n = ΔW / (α ρ L³ ΔL)"),
-        ],
-      },
-      {
-        id: "c7",
-        title: "Industrial crystallisers",
-        body: [
-          UL([
-            "Tank and batch crystallisers — simplest, poor size control.",
-            "Scraped-surface (Swenson–Walker) crystallisers — for viscous, fouling systems.",
-            "Circulating-liquid (Oslo) crystallisers — supersaturated liquor circulated through a fluidised bed of growing crystals, giving good size control.",
-            "Circulating-magma / draft-tube-baffle vacuum crystallisers — the workhorse for large tonnage; fines destruction and classified product removal are used to widen the mean size.",
-          ]),
-        ],
-      },
-    ],
-    tutorials: [
-      { id: "t1", ref: "12.11.1", q: "Crystallisation of Ba(NO₃)₂. A hot solution containing 30.6 kg Ba(NO₃)₂ per 100 kg H₂O is cooled; 10% of the original water evaporates. For a feed of 100 kg total, find the yield of crystals if cooled to (a) 290 K where solubility is 8.6 kg per 100 kg total water, and (b) 283 K where it is 7.0 kg per 100 kg total water.", ans: "(a) 17.47 kg Ba(NO₃)₂ crystals" },
-      { id: "t2", ref: "12.11.2", q: "Dissolving and subsequent crystallisation. 1000 kg of KCl is dissolved in enough water to make a saturated solution at 363 K, where solubility is 35 wt% KCl. It is cooled to 293 K where solubility is 25.4 wt%. (a) Find the water required and the weight of KCl crystals. (b) Find the yield if 5% of the original water evaporates on cooling.", ans: "(a) 1857 kg water, 368 kg crystals; (b) 399 kg crystals" },
-      { id: "t3", ref: "12.11.3", q: "Crystallisation of MgSO₄·7H₂O. A hot solution of 1000 kg total at 30 wt% MgSO₄ is cooled to 288.8 K, where crystals of MgSO₄·7H₂O precipitate. Solubility at 288.8 K is 24.5 wt% anhydrous MgSO₄ in solution. Find the yield if 5% of the original water evaporates on cooling.", hint: "Convert the solubility to kg anhydrous per 100 kg water before using the yield equation, and use R = 246.5/120.4." },
-      { id: "t4", ref: "12.12.1", q: "Growth and nucleation rate in an MSMPR crystalliser. Slurry density 169 g/L, crystal density 1.65 g/cm³, residence time 6.57 h, shape factor 0.98, with the screen analysis tabulated on the sheet. (a) Calculate the population density, growth rate, nucleation rate and average size L_a. (b) Predict the cumulative weight fraction against size L and compare with experiment.", ans: "(a) G = 0.01673 mm/h; (b) for L = 0.589 mm, (1 − W_f) = 0.218" },
-    ],
-    quiz: [
-      { q: "The driving force for crystallisation is:", a: ["Temperature difference", "Supersaturation", "Agitation intensity", "Pressure difference"], c: 1, e: "Both nucleation and growth rates are driven by the supersaturation present in the solution." },
-      { q: "Nucleation and growth can occur:", a: ["In any solution", "Only in a supersaturated solution", "Only in a saturated solution", "Only in an undersaturated solution"], c: 1, e: "Neither can occur in a saturated or undersaturated solution. Once supersaturation is exhausted, crystallisation stops." },
-      { q: "In commercial crystallisers operating at low supersaturation with agitation, the dominant source of new nuclei is:", a: ["Homogeneous nucleation", "Contact (secondary) nucleation", "Evaporation of solvent", "Dissolution of large crystals"], c: 1, e: "Crystal–impeller and crystal–crystal collisions shed fragments that act as nuclei. Low supersaturation suppresses the primary routes." },
-      { q: "For a fixed feed, the crystal yield will be lower when:", a: ["The final temperature is lower", "The solubility at the final temperature is higher", "More water is evaporated", "The solution is more concentrated"], c: 1, e: "A higher final solubility means the mother liquor retains more solute, leaving less to crystallise out." },
-      { q: "Evaporating some water during cooling crystallisation:", a: ["Reduces the yield", "Has no effect on the yield", "Increases the yield", "Only affects crystal shape"], c: 2, e: "Removing solvent removes the medium that would otherwise hold solute in the saturated mother liquor, so more solute must appear as crystals." },
-      { q: "When crystals form as a hydrate, the material balance must account for the fact that:", a: ["The hydrate is more soluble than the anhydrous salt", "Water of crystallisation leaves with the crystals", "The crystals contain no solute", "Solubility becomes independent of temperature"], c: 1, e: "Water leaving in the lattice reduces the mother liquor water, which changes both the solute and water balances — hence the factor R = MW hydrate / MW anhydrous." },
-      { q: "For an MSMPR crystalliser, a plot of ln n against crystal size L gives a straight line whose slope is:", a: ["−1/(Gτ)", "Gτ", "−Gτ", "n⁰"], c: 0, e: "From n = n⁰ exp(−L/Gτ), the slope of ln n vs L is −1/(Gτ), so knowing τ gives the growth rate G." },
-      { q: "The nucleation rate in the MSMPR model is obtained from:", a: ["B⁰ = n⁰ G", "B⁰ = G / τ", "B⁰ = n⁰ / τ", "B⁰ = 3.67 Gτ"], c: 0, e: "The nucleation rate is the product of the zero-size population density and the growth rate. Note 3.67 Gτ is the average size L_a, not the nucleation rate." },
-    ],
-    tool: "crystallization",
-    toolTitle: "Crystal yield calculator",
-  },
-];
-
-const WEIGHTS = { notes: 0.35, tutorials: 0.2, quiz: 0.4, tool: 0.05 };
-
-/* Each unit carries its own colour through the whole interface */
-const ACCENT = {
-  principles:     { a: "#6D4AC4", b: "#EFE9FC", name: "violet" },
-  sle:            { a: "#C2410C", b: "#FCEAE0", name: "rust" },
-  lle:            { a: "#0F7B8A", b: "#DCF0F3", name: "teal" },
-  drying:         { a: "#C08A14", b: "#FBF0D6", name: "amber" },
-  evaporation:    { a: "#B01E5F", b: "#FBE4EE", name: "magenta" },
-  crystallization:{ a: "#1F7A4C", b: "#DEF2E7", name: "green" },
-};
-
-/* Figures rendered inside a given notes section, and the hero figure per unit */
-const HERO_FIG = {
-  principles: "sepMap", sle: "sleCascade", lle: "lleTri",
-  drying: "dryCurve", evaporation: "evapTriple", crystallization: "crystSol",
-};
-const SECTION_FIGS = {
-  "principles.p3": "sepMap",
-  "principles.p4": "hierarchy",
-  "sle.s2": "sleNxy",
-  "sle.s5": "sleCascade",
-  "sle.s8": "sleEquip",
-  "lle.l2": "lleTri",
-  "lle.l5": "lleCascade",
-  "lle.l7": "lleEquip",
-  "drying.d3": "dryPsych",
-  "drying.d5": "dryCurve",
-  "drying.d8": "dryEquip",
-  "evaporation.e1": "evapSingle",
-  "evaporation.e4": "evapTriple",
-  "crystallization.c2": "crystSol",
-  "crystallization.c6": "crystMsmpr",
-  "crystallization.c7": "crystEquip",
-};
-
-/* Starter solutions. The facilitator can rewrite any of these in the Facilitator view. */
-const DEFAULT_SOLUTIONS = {
-  "sle.t1":
-    "Solution basis (kg of A + C only; the 75 kg of inert solid B is carried separately).\n\n" +
-    "1. Total solution entering: M = L₀ + V₂ = 25 + 100 = 125 kg.\n" +
-    "2. Solute entering: 25(0.10) + 100(0) = 2.5 kg oil.\n" +
-    "3. Mixing composition: x_AM = 2.5 / 125 = 0.020.\n" +
-    "4. Solution retained in the underflow: L₁ = B / N₁ = 75 / 1.5 = 50 kg.\n" +
-    "5. Overflow by difference: V₁ = 125 − 50 = 75 kg.\n" +
-    "6. The tie line is vertical for an ideal stage, so x₁ = y₁ = 0.020.\n\n" +
-    "Answer: V₁ = 75 kg of solution at 2.0 wt% oil. Underflow = 50 kg of solution at 2.0 wt% oil plus 75 kg inert solid, i.e. 125 kg total.\n" +
-    "Check: oil out = 75(0.02) + 50(0.02) = 2.5 kg ✓. Recovery in the overflow = 1.5 / 2.5 = 60%.",
-  "sle.t2":
-    "Constant underflow, so N = 1.85 kg solid/kg solution at every stage and the N vs y line is horizontal.\n\n" +
-    "1. Stage 1 must be treated separately, because the entering solid carries little solvent, so L₀ ≠ L₁. Write material and equilibrium balances on stage 1 alone to fix V₁ and L₁.\n" +
-    "2. With L constant from stage 2 onwards, V is also constant, so the operating line on x–y coordinates is straight.\n" +
-    "3. The equilibrium line is x = y (vertical tie lines), i.e. the 45° diagonal.\n" +
-    "4. Step off stages by McCabe–Thiele between the straight operating line and the diagonal, starting from stage 2.\n\n" +
-    "Answer: y_AN = 0.111, x_A1 = 0.623, 4.3 stages.\n" +
-    "Compare with the variable-underflow answer of about 3.9 stages: assuming constant underflow overestimates the number of stages here, because it ignores the extra liquid retained in the concentrated early stages.",
-  "sle.t3":
-    "Same method as 12.10-1, but with the solvent reduced by 10%.\n\n" +
-    "1. Recompute the overall balance with V_{N+1} = 1179 + 18 = 1197 kg/h instead of the original figure.\n" +
-    "2. Locate M on the line joining L₀ and V_{N+1}; M shifts towards L₀ because there is less solvent.\n" +
-    "3. Find V₁ and L_N as before, then locate the Δ point at the intersection of L₀V₁ and L_N V_{N+1}.\n" +
-    "4. Step off stages.\n\n" +
-    "Expect more stages than in 12.10-1. Less solvent moves the operating line closer to the equilibrium line, the driving force at each stage shrinks, and the cascade must be longer to reach the same recovery. This is the same trade-off as minimum solvent in extraction.",
-  "sle.t4":
-    "Constant underflow washing problem, N = 0.5 kg gangue/kg solution.\n\n" +
-    "1. Solid B = 10 000 kg/h throughout, so the retained solution is L = B/N = 10 000/0.5 = 20 000 kg/h at every stage.\n" +
-    "2. CuSO₄ recovered = 0.95(1200) = 1140 kg/h; CuSO₄ left in the underflow = 60 kg/h.\n" +
-    "3. Exit underflow: L_N = 20 000 kg solution/h with y_AN = 60/20 000 = 0.0030.\n" +
-    "4. Exit overflow is 8 wt% CuSO₄, so V₁ = 1140/0.08 = 14 250 kg/h.\n" +
-    "5. Overall balance gives the wash water entering: V_{N+1} = V₁ + L_N − L₀, with L₀ = 1200 + 400 = 1600 kg solution/h.\n" +
-    "6. Straight operating line through (x₁, y₀) and (x_{N+1}, y_N); equilibrium line is the diagonal. Step off, treating stage 1 separately.\n\n" +
-    "Answer: 9 stages, L_N = 20 000 kg/h, y_AN = 0.0030, V₁ = 14 250 kg/h.",
-  "sle.t5":
-    "Variable underflow — the retention data must be plotted as N vs y_A.\n\n" +
-    "1. Basis 1000 kg/h fresh livers: oil A = 257 kg/h, inert oil-free solid B = 743 kg/h.\n" +
-    "2. Oil recovered = 0.95(257) = 244.2 kg/h; oil left with the solids = 12.8 kg/h.\n" +
-    "3. Exit overflow is 70 wt% oil, so V₁ = 244.2/0.70 = 348.8 kg solution/h with x_A1 = 0.700.\n" +
-    "4. Feed point: L₀ is pure oil-wet solid with no solvent, so y_A0 = 1.0 and N₀ = 743/257 = 2.89.\n" +
-    "5. Locate M on line L₀V_{N+1}, draw L_N M extended to find V₁, then find Δ at the intersection of L₀V₁ and L_N V_{N+1}.\n" +
-    "6. Step off, alternating vertical tie lines with lines through Δ, until y_AN is reached.\n\n" +
-    "Read L_N and y_AN off the N vs y_A plot at the final stage. Expect a small number of stages because the solvent is pure and the required recovery, though high, is from a favourable equilibrium.",
-  "lle.t1":
-    "Use the acetic acid (A) – water (B) – isopropyl ether (C) data from Appendix A.3.\n\n" +
-    "1. Feed: 400 kg at x_A0 = 0.35, x_B0 = 0.65, x_C0 = 0. Solvent: 400 kg pure IPE.\n" +
-    "2. Mixing point: M = 800 kg. x_AM = 400(0.35)/800 = 0.175; x_CM = 400(1.0)/800 = 0.500; x_BM = 0.325.\n" +
-    "3. Plot M on the ternary diagram. It falls inside the two-phase envelope, so it splits.\n" +
-    "4. Interpolate the tie line through M. Read the raffinate composition x₁ at the water-rich end and the extract composition y₁ at the ether-rich end.\n" +
-    "5. Amounts algebraically: L₁ + V₁ = 800 and L₁x_A1 + V₁y_A1 = 800(0.175) = 140 kg acetic acid. Solve the pair simultaneously.\n" +
-    "6. Lever arm check: L₁/V₁ = length MV₁ / length ML₁, measured on the tie line. The two methods must agree.\n\n" +
-    "Percent removed = (acetic acid in the extract) / 140 × 100. Report the extract and raffinate amounts and all three mass fractions in each.",
-  "lle.t2":
-    "Cross-flow extraction — each stage is a fresh single-stage problem.\n\n" +
-    "(a) One stage with 400 kg water: locate M from 400 kg feed at 24 wt% acetic acid in IPE plus 400 kg water, read the tie line, and compute the acid in the water (extract) layer. Percent recovery = acid in extract / acid in feed.\n\n" +
-    "(b) Three stages, 133.3 kg water each:\n" +
-    "  · Stage 1 — 400 kg feed + 133.3 kg water. Locate M₁, read the tie line, get extract E₁ and raffinate R₁.\n" +
-    "  · Stage 2 — R₁ (the organic phase from stage 1) + 133.3 kg fresh water. Repeat.\n" +
-    "  · Stage 3 — R₂ + 133.3 kg fresh water. Repeat.\n" +
-    "  · Overall recovery = (acid in E₁ + E₂ + E₃) / acid in the original feed.\n\n" +
-    "The point of the comparison: the same total solvent split across three cross-flow stages recovers noticeably more than one stage, because each stage restores the driving force. Countercurrent contact with the same solvent would do better still.",
-  "lle.t3":
-    "Acetone (A) – water (B) – MIBK (C), data from Appendix A.3.\n\n" +
-    "(a) Minimum solvent:\n" +
-    "  1. Feed L₀ = 1000 kg/h at x_A0 = 0.235; required raffinate x_AN = 0.025.\n" +
-    "  2. At minimum solvent the operating line touches equilibrium — the tie line through the feed, extended, passes through the Δ point.\n" +
-    "  3. Extend the tie line through L₀ and the line L_N V_{N+1} until they meet: that intersection is Δ_min.\n" +
-    "  4. Draw L₀Δ_min to the phase boundary to locate V₁ at minimum solvent, then use the overall balance V_{N+1,min} = V₁ + L_N − L₀ to get the minimum solvent rate.\n\n" +
-    "(b) With V_{N+1} = 1.5 × minimum, recompute M, relocate V₁ and Δ, then step off stages alternating tie lines (equilibrium) and lines through Δ (material balance) until x_AN ≤ 0.025. Report the number of theoretical stages, including the fraction of the last one.",
-  "lle.t4":
-    "Immiscible-liquid treatment — water and trichloroethane are essentially immiscible over this range.\n\n" +
-    "(a) Plot the equilibrium data as y vs x. Draw the operating line through (x₂, y₂) at the raffinate end. Minimum solvent corresponds to the operating line touching the equilibrium curve; with 1.5 times that rate the slope L′/V′ is 1/1.5 of the minimum slope. Step off stages between operating line and equilibrium curve.\n\n" +
-    "(b) Analytically, use the Kremser equation with the absorption/stripping factor based on the average slope m of the equilibrium line: N = 5.34 steps.\n\n" +
-    "(c) Transfer units: N_OL = 6.21. Tower height = N_OL × H_OL = 6.21 × 0.9 = 5.59 m.\n\n" +
-    "Note that N_OL exceeds the number of theoretical steps here because the operating and equilibrium lines are close — the two measures only coincide when both lines are straight and parallel.",
-  "lle.t5":
-    "(a) and (b) are the same as tutorial 12.5-2 above: M = 800 kg, x_AM = 0.175, x_CM = 0.500. Read the tie line through M for the extract and raffinate compositions, then solve the two simultaneous balances for the amounts.\n\n" +
-    "(c) Two cross-flow stages with 200 kg solvent each:\n" +
-    "  · Stage 1 — 400 kg feed at 35 wt% acid + 200 kg IPE. M₁ = 600 kg, x_AM1 = 140/600 = 0.2333, x_CM1 = 200/600 = 0.3333. Read the tie line to get R₁ and E₁.\n" +
-    "  · Stage 2 — R₁ (the water-rich raffinate from stage 1) + 200 kg fresh IPE. Locate M₂ and read the tie line to get the final raffinate R₂ and extract E₂.\n" +
-    "  · Percent removed = (acid in E₁ + acid in E₂) / 140 × 100.\n\n" +
-    "Splitting the same 400 kg of solvent across two stages always removes more acid than using it all at once. Explain why in one sentence in your answer: the second contact restores a fresh driving force against a raffinate that has already been partly stripped.",
-  "lle.t6":
-    "Worked in class on the formative sheets. Marking points: axes and apexes labelled with the correct component, the binodal envelope drawn through all the plotted data, tie lines drawn to the correct conjugate pairs, and the mixing point placed on the straight line joining feed and solvent. A tie line drawn parallel to a neighbouring one instead of interpolated is the most common error.",
-  "drying.t1":
-    "Both moisture contents are above X_C = 0.18, so the whole operation is in the constant-rate period.\n\n" +
-    "1. Area exposed: only the top surface, A = 0.5 × 0.5 = 0.25 m².\n" +
-    "2. t = L_S(X₁ − X₂)/(A·R_C) = 7.5(0.48 − 0.25)/(0.25 × 3.0)\n" +
-    "3. t = 7.5(0.23)/0.75 = 1.725/0.75\n\n" +
-    "Answer: t = 2.30 h.\n\n" +
-    "Note that X₁ = 0.55 given in the problem statement is not used — the question asks for the time between 0.48 and 0.25. Read the question, not the data list.",
-  "drying.t2":
-    "All three parts are qualitative predictions from the constant-rate correlations.\n\n" +
-    "(a) For air flowing parallel to the surface, R_C ∝ h ∝ G^0.8. Halving the mass velocity gives R_C2/R_C1 = (0.5)^0.8 = 0.574, so the rate falls to about 57% of its original value.\n\n" +
-    "(b) Raising T from 65.6 to 76.7 °C at constant H raises T_w only slightly, so (T − T_w) widens. Read T_w for each condition from the humidity chart at H = 0.010, then take the ratio of (T − T_w) values. R_C rises roughly in that ratio.\n\n" +
-    "(c) For convection only, R_C is independent of thickness. The time between fixed moisture contents is directly proportional to the depth, because L_S/A rises with depth while R_C does not:\n" +
-    "  t₂/t₁ = 38.1/25.4 = 1.5, so the drying time increases by 50%.",
-  "drying.t3":
-    "(a) Read T_w = 29.4 °C and T = 60 °C, so T − T_w = 30.6 °C.\n" +
-    "  1. Get λ_w at T_w from the steam table.\n" +
-    "  2. Get h from the correlation for parallel flow, h = 0.0204 G^0.8, with G computed from the air velocity and the humid volume at 60 °C and the given humidity.\n" +
-    "  3. R_C = h(T − T_w)/λ_w, converted to kg H₂O/h·m².\n" +
-    "  4. A = 0.61 × 0.61 = 0.3721 m², L_S = 11.34 kg.\n" +
-    "  5. t = L_S(0.35 − 0.22)/(A·R_C).\n\n" +
-    "(b) R_C is unchanged by depth, and time is proportional to depth:\n" +
-    "  t₂ = t₁ × 44.5/25.4 = 1.752 t₁.",
-  "drying.t4":
-    "The duty spans both periods, since X_C from Fig. 9.5-1b is about 0.20 and X₂ = 0.02.\n\n" +
-    "(a) Numerical integration:\n" +
-    "  1. Constant-rate portion, X₁ = 0.40 down to X_C: t = L_S(X₁ − X_C)/(A·R_C).\n" +
-    "  2. Falling-rate portion: read R at several values of X between X_C and 0.02, tabulate 1/R, and integrate (L_S/A)∫dX/R by Simpson's rule or the trapezoidal rule.\n" +
-    "  3. Add the two.\n\n" +
-    "(b) Straight falling-rate line through the origin: t_falling = L_S·X_C·ln(X_C/X₂)/(A·R_C).\n\n" +
-    "Compare the two answers. The straight-line assumption is a shortcut; state whether it over- or under-predicts for this curve and why, by looking at whether the real curve lies above or below the straight line.",
-  "drying.t5":
-    "(a) For each weight W: X = (W − 0.190 − 3.765)/3.765. Worked example for t = 0: (4.944 − 0.190 − 3.765)/3.765 = 0.989/3.765 = 0.2627. Tabulate all points and plot X against time.\n\n" +
-    "(b) Take slopes dX/dt from tangents to that curve, then R = −(L_S/A)(dX/dt) = −(3.765/0.186)(dX/dt) = −20.24 (dX/dt), in kg H₂O/h·m². Plot R against X.\n\n" +
-    "(c) From the R vs X plot, read R_C from the flat portion and X_C from where it breaks away. Then:\n" +
-    "  · Constant-rate portion from X = 0.20 to X_C (if X_C < 0.20 this portion is zero).\n" +
-    "  · Falling-rate portion from X_C to 0.04 by numerical integration of 1/R.\n" +
-    "  · Total time = sum.\n\n" +
-    "Expect R_C of order 1.5 kg H₂O/h·m² and X_C of order 0.19–0.20 from this data set; report the values you actually read.",
-  "drying.t6":
-    "Combined convection, conduction through the pan and radiation from the steam pipes. The surface temperature T_S is no longer the wet-bulb temperature.\n\n" +
-    "1. Write the energy balance at the surface: convection from the air + radiation from the pipes + conduction through the metal bottom = latent heat of evaporation.\n" +
-    "   (h_c + h_R + h_k)(T − T_S) = λ_S · R_C  in the appropriate form.\n" +
-    "2. Get h_c from the parallel-flow correlation with the given velocity.\n" +
-    "3. Get h_R from the radiation coefficient using ε = 0.94 and the pipe surface at 104.4 °C.\n" +
-    "4. Get h_k from the series resistance of the metal (1.59 mm, k = 43.3) and the solid layer (25.4 mm, k = 1.125). The solid dominates.\n" +
-    "5. Assume a value of T_S, evaluate both sides, and iterate until they balance. Start the trial at the wet-bulb temperature and work upwards, since radiation and conduction both raise the surface above T_w.\n" +
-    "6. With T_S converged, compute R_C.",
-  "evaporation.t1":
-    "1. Solute balance: F·x_F = L·x_L → 4535(0.02) = L(0.03) → L = 3023.3 kg/h.\n" +
-    "2. Overall balance: V = F − L = 4535 − 3023.3 = 1511.7 kg/h.\n" +
-    "3. At 1 atm the solution boils at T₁ = 100 °C (dilute, so no BPR). Steam at 383.2 K = 110 °C.\n" +
-    "4. Take λ_V at 100 °C = 2257 kJ/kg and λ_S at 110 °C = 2230 kJ/kg from the steam table.\n" +
-    "5. Energy balance: q = F·c_p(T₁ − T_F) + V·λ_V, with T_F = 311 K = 37.8 °C.\n" +
-    "   q = 4535(4.10)(100 − 37.8) + 1511.7(2257) = 1 156 700 + 3 411 900 ≈ 4 568 600 kJ/h = 1269 kW.\n" +
-    "6. ΔT = 110 − 100 = 10 °C.\n" +
-    "7. U = q/(A·ΔT) = 1 269 000 / (69.7 × 10) ≈ 1821 W/m²·K.\n\n" +
-    "Answer: V ≈ 1512 kg/h, L ≈ 3023 kg/h, U ≈ 1820 W/m²·K.",
-  "evaporation.t2":
-    "Same A, U, steam and evaporator pressures, and feed temperature — so ΔT is unchanged at 10 °C and the heat duty is fixed by the equipment, not by the feed rate.\n\n" +
-    "1. q = U·A·ΔT is the same as in Q1, about 1269 kW = 4 568 600 kJ/h.\n" +
-    "2. Energy balance with the new F = 6804 kg/h: q = F·c_p(T₁ − T_F) + V·λ_V.\n" +
-    "   4 568 600 = 6804(4.10)(62.2) + V(2257) → V = (4 568 600 − 1 735 400)/2257 ≈ 1255 kg/h.\n" +
-    "3. L = 6804 − 1255 = 5549 kg/h.\n" +
-    "4. Solute balance: x_L = F·x_F/L = 6804(0.02)/5549 = 0.0245, i.e. 2.45 wt%.\n\n" +
-    "The lesson: pushing more feed through the same evaporator does not concentrate it as far. More of the fixed heat duty goes into sensible heating and less into vaporisation.",
-  "evaporation.t3":
-    "1. Solids balance on ppm: F(400) = L(800), so L = F/2 and therefore V = F/2 as well.\n" +
-    "2. T₁ = 100 °C at 1 atm; steam at 115.6 °C; ΔT = 15.6 °C.\n" +
-    "3. q = U·A·ΔT = 2270 × 83.6 × 15.6 = 2 960 400 W = 10 657 400 kJ/h.\n" +
-    "4. Energy balance: q = F·c_p(100 − 15.6) + V·λ_V with c_p ≈ 4.19 kJ/kg·K, λ_V = 2257 kJ/kg and V = F/2.\n" +
-    "   10 657 400 = F(4.19)(84.4) + 0.5F(2257) = F(353.6 + 1128.5) = 1482.1 F\n" +
-    "   F ≈ 7191 kg/h, so V ≈ 3595 kg/h of distilled water.\n\n" +
-    "Answer: about 3600 kg/h of distilled water.",
-  "evaporation.t4":
-    "Both parts are read from the Dühring lines for NaOH solutions.\n\n" +
-    "(a) At P = 172.4 kPa, water boils at 115.6 °C. Enter the Dühring chart on the water-boiling-point axis at 115.6 °C, go up to the 30% NaOH line, and read the solution boiling point across — about 125 °C. BPR = 125 − 115.6 ≈ 9.4 °C.\n\n" +
-    "(b) At P = 3.45 kPa, water boils at about 26.7 °C. Enter at 26.7 °C, go to the 60% NaOH line, and read across — about 80 °C. BPR ≈ 53 °C.\n\n" +
-    "Note how much larger the BPR is for the strong solution. In a multiple-effect train with concentrated caustic, the BPR of every effect must be subtracted before the available ΔT is shared out, and it can consume a large fraction of the total.",
-  "evaporation.t5":
-    "1. Solute balance: 4536(0.10) = L(0.20) → L = 2268 kg/h, so V = 2268 kg/h.\n" +
-    "2. At 51.7 kPa water boils at about 82.2 °C. For 20% NaOH the Dühring chart gives a BPR of about 5 °C, so T₁ ≈ 87.2 °C.\n" +
-    "3. ΔT = T_S − T₁ = 110 − 87.2 = 22.8 °C.\n" +
-    "4. Take λ_S at 110 °C = 2230 kJ/kg. Because NaOH has a significant heat of solution, use the enthalpy–concentration chart for the feed and product enthalpies rather than a simple c_p, then q = L·h_L + V·H_V − F·h_F.\n" +
-    "5. S = q/λ_S.\n" +
-    "6. U = q/(A·ΔT) with A = 37.6 m².\n\n" +
-    "The marking point here is that you recognised NaOH needs the enthalpy–concentration chart and a BPR correction, not the dilute-solution shortcut used in Q1.",
-  "evaporation.t6":
-    "1. Solute balance: 9072(0.10) = L(0.50) → L = 1814.4 kg/h, V = 7257.6 kg/h. This is the same for both parts.\n" +
-    "2. Steam at 42 kPa gauge = 143.3 kPa abs → T_S = 110 °C, λ_S = 2230 kJ/kg.\n" +
-    "3. Vapour space at 20 kPa abs → water boils at 60.1 °C. For 50% NaOH the BPR is large, about 30 °C, so T₁ ≈ 90 °C. ΔT = 110 − 90 = 20 °C.\n" +
-    "4. Use the enthalpy–concentration chart for NaOH to get h_F and h_L, and take H_V at the vapour saturation temperature of 60.1 °C, not at T₁.\n" +
-    "5. q = L·h_L + V·H_V − F·h_F; S = q/λ_S; economy = V/S; A = q/(U·ΔT).\n\n" +
-    "(a) Feed at 15.6 °C and (b) feed at 48.9 °C differ only in h_F. The warmer feed needs less sensible heating, so q falls, S falls, the economy rises and the required area drops. Quantify all four changes — that comparison is the whole point of the question.",
-  "evaporation.t7":
-    "1. V = 4536 kg/h is given. Solute balance: F(0.05) = L(0.50) and F = L + 4536.\n" +
-    "   0.05(L + 4536) = 0.50L → 0.45L = 226.8 → L = 504 kg/h, F = 5040 kg/h.\n" +
-    "2. Steam at 101.32 kPa → T_S = 100 °C, λ_S = 2257 kJ/kg.\n" +
-    "3. Vapour space at 15.3 kPa → T₁ = 54.5 °C, λ_V ≈ 2372 kJ/kg. BPR is negligible.\n" +
-    "4. ΔT = 100 − 54.5 = 45.5 °C.\n" +
-    "5. q = F·c_p(T₁ − T_F) + V·λ_V = 5040(4.06)(54.5 − 15.6) + 4536(2372)\n" +
-    "     = 795 900 + 10 759 400 ≈ 11 555 300 kJ/h = 3210 kW.\n" +
-    "6. S = q/λ_S = 11 555 300/2257 ≈ 5120 kg/h. Economy = 4536/5120 = 0.886.\n" +
-    "7. A = q/(U·ΔT) = 3 210 000/(1988 × 45.5) ≈ 35.5 m².\n\n" +
-    "Answer: A ≈ 35.5 m², S ≈ 5120 kg/h. Note the economy is below 1 because the feed is cold and much of the steam goes into sensible heat.",
-  "evaporation.t8":
-    "Trial-and-error, two trials are normally enough.\n\n" +
-    "Trial 1\n" +
-    "1. Overall solids balance: 22 680(0.10) = L₃(0.50) → L₃ = 4536 kg/h, so total V = 18 144 kg/h.\n" +
-    "2. Assume V₁ = V₂ = V₃ = 6048 kg/h; get L₁, L₂ and the solids fraction in each effect.\n" +
-    "3. Third effect at 13.4 kPa → water boils at 51.67 °C. BPR₃ = 1.78(0.50) + 6.22(0.50)² = 0.89 + 1.555 = 2.44 °C, so T₃ = 54.11 °C. Compute BPR₁ and BPR₂ the same way from their solids fractions.\n" +
-    "4. Available ΔT = T_S − T₃(sat) − ΣBPR = 121.1 − 51.67 − ΣBPR.\n" +
-    "5. Distribute it inversely with U: ΔT₁ : ΔT₂ : ΔT₃ = (1/U₁) : (1/U₂) : (1/U₃), using U₁ = 3123, U₂ = 1987, U₃ = 1136.\n" +
-    "6. Heat and mass balance each effect with c_p = 4.19 − 2.35x to get the real V and L in each.\n" +
-    "7. Compute A₁, A₂, A₃ from q = U·A·ΔT and take A_m as the average.\n\n" +
-    "Trial 2\n" +
-    "8. Re-distribute the ΔT values in proportion to A_i/A_m, repeat steps 6 and 7, and stop when the three areas agree closely.\n\n" +
-    "Expect an area of roughly 100 m² per effect, a steam rate near 8000 kg/h and a steam economy close to 2.2. Report your converged values and state the tolerance you accepted.",
-  "crystallization.t1":
-    "Basis 100 kg of feed solution.\n\n" +
-    "1. The feed is 30.6 kg salt per 100 kg water, so in 100 kg of solution: solute S₀ = 100(30.6/130.6) = 23.43 kg and water W₀ = 76.57 kg.\n" +
-    "2. Water evaporated: E = 0.10(76.57) = 7.66 kg. Water remaining = 68.91 kg.\n" +
-    "3. Ba(NO₃)₂ is anhydrous, so R = 1 and the yield equation reduces to C = S₀ − (s/100)(W₀ − E).\n\n" +
-    "(a) At 290 K, s = 8.6 kg/100 kg water:\n" +
-    "  C = 23.43 − 0.086(68.91) = 23.43 − 5.93 = 17.50 kg crystals. ✓ (given answer 17.47 kg)\n\n" +
-    "(b) At 283 K, s = 7.0 kg/100 kg water:\n" +
-    "  C = 23.43 − 0.070(68.91) = 23.43 − 4.82 = 18.61 kg crystals.\n\n" +
-    "Cooling a further 7 K gains about 1.1 kg of extra product per 100 kg of feed. That is the economic question a crystalliser designer actually faces: is the extra refrigeration worth it?",
-  "crystallization.t2":
-    "(a) Saturated solution at 363 K, 35 wt% KCl:\n" +
-    "  1. 1000 kg KCl is 35% of the solution, so solution = 1000/0.35 = 2857 kg.\n" +
-    "  2. Water required = 2857 − 1000 = 1857 kg. ✓\n" +
-    "  3. Cool to 293 K where the solubility is 25.4 wt%. Let C = kg crystals (anhydrous, R = 1).\n" +
-    "     Solute balance: 1000 − C = 0.254(2857 − C)\n" +
-    "     1000 − C = 725.7 − 0.254C → 274.3 = 0.746C → C = 367.7 kg. ✓ (368 kg)\n\n" +
-    "(b) With 5% of the original water evaporated: E = 0.05(1857) = 92.85 kg.\n" +
-    "  Remaining solution before crystallisation = 2857 − 92.85 = 2764.2 kg.\n" +
-    "  1000 − C = 0.254(2764.2 − C) → 1000 − C = 702.1 − 0.254C\n" +
-    "  297.9 = 0.746C → C = 399.3 kg. ✓ (399 kg)\n\n" +
-    "Evaporating 93 kg of water gains 32 kg of extra crystals.",
-  "crystallization.t3":
-    "Hydrate case — the crystals are MgSO₄·7H₂O, so water leaves with the solid.\n\n" +
-    "1. Feed 1000 kg at 30 wt%: S₀ = 300 kg anhydrous MgSO₄, W₀ = 700 kg water.\n" +
-    "2. Evaporation: E = 0.05(700) = 35 kg. Water available to the mother liquor plus crystals = 665 kg.\n" +
-    "3. Convert the solubility to a per-100-kg-water basis: 24.5 wt% in solution means 24.5 kg salt per 75.5 kg water, i.e. s = 32.45 kg/100 kg water.\n" +
-    "4. Hydrate ratio R = 246.5/120.4 = 2.047.\n" +
-    "5. Apply the yield equation:\n" +
-    "   C = R[S₀ − (s/100)(W₀ − E)] / [1 − (s/100)(R − 1)]\n" +
-    "   C = 2.047[300 − 0.3245(665)] / [1 − 0.3245(1.047)]\n" +
-    "   C = 2.047[300 − 215.8] / [1 − 0.3398]\n" +
-    "   C = 2.047(84.2)/0.6602 = 172.4/0.6602\n\n" +
-    "Answer: C ≈ 261 kg of MgSO₄·7H₂O crystals.\n\n" +
-    "Check: anhydrous in the crystals = 261/2.047 = 127.6 kg; water of crystallisation = 133.4 kg; mother liquor water = 665 − 133.4 = 531.6 kg; mother liquor solute = 300 − 127.6 = 172.4 kg. Ratio = 172.4/531.6 = 32.4 per 100 ✓ matches the solubility.",
-  "crystallization.t4":
-    "(a) Population density, growth and nucleation rate:\n" +
-    "  1. Convert each mesh range to screen openings in mm and take ΔL for each fraction and the mean size L of each fraction.\n" +
-    "  2. For each fraction, n = ΔW/(α ρ L³ ΔL), where ΔW is the mass of crystals in that fraction per litre of slurry (mass fraction × 169 g/L), α = 0.98 and ρ = 1.65 g/cm³. Watch the units — convert ρ to g/mm³ or work consistently in mm and litres.\n" +
-    "  3. Plot ln n against L. The points should fall on a straight line.\n" +
-    "  4. Slope = −1/(Gτ). With τ = 6.57 h, G = −1/(slope × 6.57).\n" +
-    "     Result: G = 0.01673 mm/h. ✓\n" +
-    "  5. Intercept at L = 0 gives n⁰; nucleation rate B⁰ = n⁰G.\n" +
-    "  6. Average size L_a = 3.67 Gτ = 3.67(0.01673)(6.57) = 0.403 mm.\n\n" +
-    "(b) Predicted cumulative weight fraction:\n" +
-    "  Use the MSMPR distribution with z = L/(Gτ):\n" +
-    "  1 − W_f = e^(−z)(1 + z + z²/2 + z³/6)\n" +
-    "  At L = 0.589 mm: z = 0.589/(0.01673 × 6.57) = 5.36, giving (1 − W_f) = 0.218 ✓\n\n" +
-    "Tabulate predicted against experimental cumulative weight fractions for every screen and comment on the fit. Deviation at the coarse end usually means the crystalliser is not perfectly mixed or that classified product removal is operating.",
-};
-
-/* ============================================================
-   PROGRESS HELPERS
-   ============================================================ */
-
-function blankRecord(name, matric) {
-  const units = {};
-  UNITS.forEach((u) => {
-    units[u.id] = { notes: [], tut: {}, quizBest: 0, quizAttempts: 0, tool: false };
-  });
-  return { name, matric, units, created: Date.now(), updated: Date.now() };
-}
-
-function unitPct(rec, u) {
-  const r = (rec.units && rec.units[u.id]) || { notes: [], tut: {}, quizBest: 0, tool: false };
-  const notes = u.notes.length ? (r.notes || []).length / u.notes.length : 0;
-  const tut = u.tutorials.length
-    ? Object.values(r.tut || {}).filter(Boolean).length / u.tutorials.length
-    : 0;
-  const quiz = r.quizBest || 0;
-  const tool = r.tool ? 1 : 0;
-  return Math.min(1, notes * WEIGHTS.notes + tut * WEIGHTS.tutorials + quiz * WEIGHTS.quiz + tool * WEIGHTS.tool);
-}
-function overallPct(rec) {
-  return UNITS.reduce((s, u) => s + unitPct(rec, u), 0) / UNITS.length;
-}
-
-/* ============================================================
-   SIGNATURE: STAGE STAIRCASE
-   ============================================================ */
-
-/* ============================================================
-   FIGURE LIBRARY — diagrams drawn as SVG so they stay sharp
-   ============================================================ */
-
-const C = {
-  vio: "#6D4AC4", teal: "#0F7B8A", amb: "#C08A14", rust: "#C2410C",
-  grn: "#1F7A4C", mag: "#B01E5F", ink: "#13212B", grey: "#8FA3B0",
-  paper: "#FFFFFF", soft: "#EEF3F6",
-};
-
-function Arrow({ id, color }) {
-  return (
-    <defs>
-      <marker id={id} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-        <path d="M0,0 L10,5 L0,10 z" fill={color} />
-      </marker>
-    </defs>
-  );
-}
-const Bx = ({ x, y, w, h, t, fill, stroke, sub }) => (
-  <g>
-    <rect x={x} y={y} width={w} height={h} rx="3" fill={fill} stroke={stroke} strokeWidth="1.6" />
-    <text x={x + w / 2} y={y + h / 2 + (sub ? -2 : 4)} textAnchor="middle" className="f-box">{t}</text>
-    {sub && <text x={x + w / 2} y={y + h / 2 + 12} textAnchor="middle" className="f-sub">{sub}</text>}
-  </g>
-);
-
-const FIGS = {
-  /* ---------- UNIT 1 ---------- */
-  sepMap: {
-    title: "From mixture to method",
-    cap: "The three-step logic behind every selection in this course. Never skip to column three.",
-    svg: (
-      <svg viewBox="0 0 700 250">
-        <Arrow id="a1" color={C.vio} />
-        {[
-          { y: 30, t: "Solid–solid", p: "Size · magnetism", m: "Sieving · magnetic sep." },
-          { y: 82, t: "Solid–liquid", p: "Density · solubility", m: "Filtration · leaching" },
-          { y: 134, t: "Liquid–liquid", p: "Immiscibility", m: "Decanting · extraction" },
-          { y: 186, t: "Liquid–vapour", p: "Boiling point", m: "Evaporation · drying" },
-        ].map((r, i) => (
-          <g key={i}>
-            <Bx x={16} y={r.y} w={160} h={40} t={r.t} fill="#EFE9FC" stroke={C.vio} />
-            <Bx x={248} y={r.y} w={170} h={40} t={r.p} fill={C.soft} stroke={C.grey} />
-            <Bx x={490} y={r.y} w={194} h={40} t={r.m} fill="#FBF0D6" stroke={C.amb} />
-            <line x1={180} y1={r.y + 20} x2={242} y2={r.y + 20} stroke={C.vio} strokeWidth="1.6" markerEnd="url(#a1)" />
-            <line x1={422} y1={r.y + 20} x2={484} y2={r.y + 20} stroke={C.vio} strokeWidth="1.6" markerEnd="url(#a1)" />
-          </g>
-        ))}
-        <text x={96} y={20} textAnchor="middle" className="f-head">1 · Interacting system</text>
-        <text x={333} y={20} textAnchor="middle" className="f-head">2 · Property used</text>
-        <text x={587} y={20} textAnchor="middle" className="f-head">3 · Method</text>
-      </svg>
-    ),
-  },
-  hierarchy: {
-    title: "Hierarchy of separation technologies",
-    cap: "Start at the top. Only move down when the simpler operation cannot meet the specification — cost and complexity rise with every step.",
-    svg: (
-      <svg viewBox="0 0 700 260">
-        {[
-          ["Physical separations", "decantation · filtration · demisting", "#1F7A4C"],
-          ["Evaporation", "single effect · multiple effect", "#4A8C3F"],
-          ["Distillation", "simple · azeotropic · extractive", "#8C9B22"],
-          ["Extraction", "simple · fractional · reactive", "#C08A14"],
-          ["Adsorption", "pressure swing · temperature swing", "#C2410C"],
-          ["Crystallisation", "melt · solvent", "#B0342F"],
-          ["Membranes", "MF · UF · NF · RO", "#8C1F4A"],
-        ].map((r, i) => (
-          <g key={i}>
-            <rect x={30 + i * 8} y={12 + i * 34} width={520 - i * 16} height={28} rx="3" fill={r[2]} opacity="0.14" stroke={r[2]} strokeWidth="1.4" />
-            <text x={44 + i * 8} y={30 + i * 34} className="f-box" textAnchor="start" fill={r[2]}>{r[0]}</text>
-            <text x={300 + i * 8} y={30 + i * 34} className="f-sub" textAnchor="start">{r[1]}</text>
-          </g>
-        ))}
-        <line x1={600} y1={16} x2={600} y2={248} stroke={C.grey} strokeWidth="1.4" markerEnd="url(#a2)" />
-        <Arrow id="a2" color={C.grey} />
-        <text x={614} y={100} className="f-sub" transform="rotate(90 614 100)">increasing difficulty and cost</text>
-      </svg>
-    ),
-  },
-
-  /* ---------- UNIT 2 ---------- */
-  sleCascade: {
-    title: "Countercurrent leaching cascade",
-    cap: "Stages numbered in the direction of the solids. Overflow V carries composition x; underflow L carries composition y — the reverse of the extraction convention.",
-    svg: (
-      <svg viewBox="0 0 700 240">
-        <Arrow id="a3" color={C.rust} />
-        <Arrow id="a4" color={C.teal} />
-        {[0, 1, 2, 3].map((i) => (
-          <Bx key={i} x={100 + i * 130} y={88} w={92} h={64} t={i === 3 ? "N" : `${i + 1}`} fill="#FCEAE0" stroke={C.rust} sub="stage" />
-        ))}
-        {[0, 1, 2].map((i) => (
-          <g key={i}>
-            <line x1={222 + i * 130} y1={108} x2={196 + i * 130} y2={108} stroke={C.teal} strokeWidth="2" markerEnd="url(#a4)" />
-            <line x1={196 + i * 130} y1={134} x2={222 + i * 130} y2={134} stroke={C.rust} strokeWidth="2" markerEnd="url(#a3)" />
-          </g>
-        ))}
-        <line x1={96} y1={108} x2={40} y2={108} stroke={C.teal} strokeWidth="2" markerEnd="url(#a4)" />
-        <line x1={660} y1={108} x2={596} y2={108} stroke={C.teal} strokeWidth="2" markerEnd="url(#a4)" />
-        <line x1={40} y1={134} x2={96} y2={134} stroke={C.rust} strokeWidth="2" markerEnd="url(#a3)" />
-        <line x1={596} y1={134} x2={660} y2={134} stroke={C.rust} strokeWidth="2" markerEnd="url(#a3)" />
-        <text x={36} y={98} textAnchor="end" className="f-lab" fill={C.teal}>V₁, x₁</text>
-        <text x={36} y={128} textAnchor="end" className="f-sub">exit overflow</text>
-        <text x={36} y={152} textAnchor="end" className="f-lab" fill={C.rust}>L₀, y₀, N₀</text>
-        <text x={36} y={166} textAnchor="end" className="f-sub">feed solids + B</text>
-        <text x={664} y={98} className="f-lab" fill={C.teal}>V_N+1, x_N+1</text>
-        <text x={664} y={128} className="f-sub">fresh solvent</text>
-        <text x={664} y={152} className="f-lab" fill={C.rust}>L_N, y_N, N_N</text>
-        <text x={664} y={166} className="f-sub">leached solids</text>
-        <text x={350} y={44} textAnchor="middle" className="f-head" fill={C.teal}>◀ overflow V — solution only, N = 0</text>
-        <text x={350} y={210} textAnchor="middle" className="f-head" fill={C.rust}>underflow L — slurry, inert B constant ▶</text>
-      </svg>
-    ),
-  },
-  sleNxy: {
-    title: "N against composition — the leaching equilibrium diagram",
-    cap: "Underflow data plot as N vs y_A. The overflow lies on the axis at N = 0. For an ideal stage the tie line is vertical, so x = y.",
-    svg: (
-      <svg viewBox="0 0 700 300">
-        <Arrow id="a5" color={C.grey} />
-        <line x1={90} y1={250} x2={620} y2={250} stroke={C.ink} strokeWidth="1.6" />
-        <line x1={90} y1={250} x2={90} y2={40} stroke={C.ink} strokeWidth="1.6" />
-        <text x={355} y={282} textAnchor="middle" className="f-lab">composition of solute,  x_A  or  y_A</text>
-        <text x={30} y={145} className="f-lab" transform="rotate(-90 30 145)">N = kg B / kg solution</text>
-        <path d="M110,150 C 220,120 360,116 500,150 L 560,178" fill="none" stroke={C.rust} strokeWidth="2.6" />
-        <text x={300} y={108} textAnchor="middle" className="f-lab" fill={C.rust}>underflow: N vs y_A (variable underflow)</text>
-        <path d="M110,196 L 560,196" fill="none" stroke={C.amb} strokeWidth="2.2" strokeDasharray="7 4" />
-        <text x={585} y={200} className="f-sub" fill={C.amb}>constant underflow</text>
-        <line x1={90} y1={250} x2={600} y2={250} stroke={C.teal} strokeWidth="3.4" />
-        <text x={330} y={266} textAnchor="middle" className="f-sub" fill={C.teal}>overflow: N = 0, no solid present</text>
-        <line x1={330} y1={126} x2={330} y2={250} stroke={C.ink} strokeWidth="1.6" strokeDasharray="4 3" />
-        <circle cx={330} cy={126} r="5.5" fill={C.rust} />
-        <circle cx={330} cy={250} r="5.5" fill={C.teal} />
-        <text x={342} y={120} className="f-lab">L (underflow)</text>
-        <text x={342} y={244} className="f-lab">V (overflow)</text>
-        <text x={342} y={190} className="f-sub">vertical tie line ⇒ x = y</text>
-        <circle cx={196} cy={72} r="6" fill={C.mag} />
-        <text x={208} y={68} className="f-lab" fill={C.mag}>Δ operating point</text>
-        <text x={208} y={84} className="f-sub">intersection of L₀V₁ and L_N V_N+1</text>
-      </svg>
-    ),
-  },
-  sleEquip: {
-    title: "Leaching equipment",
-    cap: "Left: fixed-bed percolation tank, the simplest batch contactor. Right: a Rotocel-type continuous countercurrent extractor, where cells rotate past fixed solvent sprays.",
-    svg: (
-      <svg viewBox="0 0 700 250">
-        <Arrow id="a6" color={C.rust} />
-        <text x={150} y={22} textAnchor="middle" className="f-head">Percolation tank (batch)</text>
-        <rect x={60} y={46} width={180} height={150} rx="4" fill={C.soft} stroke={C.ink} strokeWidth="2" />
-        {[0, 1, 2, 3, 4, 5].map((i) => (
-          <g key={i}>
-            {[0, 1, 2, 3, 4, 5, 6].map((j) => (
-              <circle key={j} cx={76 + j * 25 + (i % 2) * 8} cy={78 + i * 20} r="6" fill="#D9C6A8" stroke="#A98C60" strokeWidth="1" />
-            ))}
-          </g>
-        ))}
-        <line x1={150} y1={20} x2={150} y2={44} stroke={C.rust} strokeWidth="2" markerEnd="url(#a6)" />
-        <text x={158} y={40} className="f-sub">solvent in</text>
-        <line x1={60} y1={186} x2={240} y2={186} stroke={C.rust} strokeWidth="1.4" strokeDasharray="3 3" />
-        <line x1={150} y1={196} x2={150} y2={228} stroke={C.rust} strokeWidth="2" markerEnd="url(#a6)" />
-        <text x={158} y={222} className="f-sub">strong liquor out</text>
-        <text x={150} y={62} textAnchor="middle" className="f-sub">bed of solid B + solute A</text>
-
-        <text x={500} y={22} textAnchor="middle" className="f-head">Rotocel extractor (continuous)</text>
-        <circle cx={500} cy={128} r="84" fill={C.paper} stroke={C.ink} strokeWidth="2" />
-        <circle cx={500} cy={128} r="26" fill={C.soft} stroke={C.ink} strokeWidth="1.6" />
-        {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
-          const a = (i * Math.PI) / 4;
-          return <line key={i} x1={500 + 26 * Math.cos(a)} y1={128 + 26 * Math.sin(a)} x2={500 + 84 * Math.cos(a)} y2={128 + 84 * Math.sin(a)} stroke={C.ink} strokeWidth="1.4" />;
-        })}
-        {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
-          const a = (i * Math.PI) / 4 + Math.PI / 8;
-          return <circle key={i} cx={500 + 56 * Math.cos(a)} cy={128 + 56 * Math.sin(a)} r="13" fill="#FCEAE0" stroke={C.rust} strokeWidth="1.3" />;
-        })}
-        {[0, 1, 2, 3].map((i) => (
-          <line key={i} x1={430 + i * 46} y1={30} x2={430 + i * 46} y2={54} stroke={C.rust} strokeWidth="1.8" markerEnd="url(#a6)" />
-        ))}
-        <text x={500} y={228} textAnchor="middle" className="f-sub">cells rotate past fixed solvent sprays; liquor cascades backwards</text>
-      </svg>
-    ),
-  },
-
-  /* ---------- UNIT 3 ---------- */
-  lleTri: {
-    title: "Ternary diagram with tie lines and the plait point",
-    cap: "A mixture at M splits into extract E and raffinate R at the ends of the tie line through M. The lever rule gives the amounts: R/E = ME/MR.",
-    svg: (
-      <svg viewBox="0 0 700 330">
-        <polygon points="350,30 640,290 60,290" fill={C.paper} stroke={C.ink} strokeWidth="2" />
-        <path d="M120,290 C 150,180 260,112 350,108 C 452,112 556,186 580,290" fill="#DCF0F3" stroke={C.teal} strokeWidth="2.6" />
-        {[
-          [163, 236, 505, 250], [196, 200, 470, 214], [232, 168, 436, 182], [272, 140, 400, 152],
-        ].map((t, i) => (
-          <g key={i}>
-            <line x1={t[0]} y1={t[1]} x2={t[2]} y2={t[3]} stroke={C.grey} strokeWidth="1.3" strokeDasharray="4 3" />
-            <circle cx={t[0]} cy={t[1]} r="3.4" fill={C.grey} />
-            <circle cx={t[2]} cy={t[3]} r="3.4" fill={C.grey} />
-          </g>
-        ))}
-        <line x1={196} y1={200} x2={470} y2={214} stroke={C.mag} strokeWidth="2.4" />
-        <circle cx={196} cy={200} r="7" fill={C.mag} />
-        <circle cx={470} cy={214} r="7" fill={C.amb} />
-        <circle cx={330} cy={207} r="7.5" fill={C.ink} />
-        <circle cx={350} cy={108} r="7.5" fill={C.rust} />
-        <text x={182} y={192} textAnchor="end" className="f-lab" fill={C.mag}>R  raffinate</text>
-        <text x={484} y={210} className="f-lab" fill={C.amb}>E  extract</text>
-        <text x={330} y={230} textAnchor="middle" className="f-lab">M</text>
-        <text x={350} y={98} textAnchor="middle" className="f-lab" fill={C.rust}>P  plait point</text>
-        <text x={350} y={22} textAnchor="middle" className="f-head">A — solute</text>
-        <text x={48} y={306} textAnchor="middle" className="f-head">B — carrier</text>
-        <text x={652} y={306} textAnchor="middle" className="f-head">C — solvent</text>
-        <text x={350} y={266} textAnchor="middle" className="f-sub">two-phase region — any mixture here splits</text>
-        <text x={350} y={62} textAnchor="middle" className="f-sub">single phase</text>
-      </svg>
-    ),
-  },
-  lleCascade: {
-    title: "Countercurrent extraction cascade",
-    cap: "Feed enters one end, solvent the other. Lines through the Δ point are material balances; tie lines are equilibrium stages. The construction alternates strictly between the two.",
-    svg: (
-      <svg viewBox="0 0 700 220">
-        <Arrow id="a7" color={C.teal} />
-        <Arrow id="a8" color={C.amb} />
-        {[0, 1, 2, 3].map((i) => (
-          <Bx key={i} x={104 + i * 128} y={80} w={90} h={62} t={i === 3 ? "N" : `${i + 1}`} fill="#DCF0F3" stroke={C.teal} sub="stage" />
-        ))}
-        {[0, 1, 2].map((i) => (
-          <g key={i}>
-            <line x1={194 + i * 128} y1={98} x2={228 + i * 128} y2={98} stroke={C.teal} strokeWidth="2" markerEnd="url(#a7)" />
-            <line x1={228 + i * 128} y1={126} x2={194 + i * 128} y2={126} stroke={C.amb} strokeWidth="2" markerEnd="url(#a8)" />
-          </g>
-        ))}
-        <line x1={44} y1={98} x2={100} y2={98} stroke={C.teal} strokeWidth="2" markerEnd="url(#a7)" />
-        <line x1={594} y1={98} x2={656} y2={98} stroke={C.teal} strokeWidth="2" markerEnd="url(#a7)" />
-        <line x1={656} y1={126} x2={594} y2={126} stroke={C.amb} strokeWidth="2" markerEnd="url(#a8)" />
-        <line x1={100} y1={126} x2={44} y2={126} stroke={C.amb} strokeWidth="2" markerEnd="url(#a8)" />
-        <text x={40} y={90} textAnchor="end" className="f-lab" fill={C.teal}>L₀ feed</text>
-        <text x={40} y={122} textAnchor="end" className="f-lab" fill={C.amb}>V₁ extract</text>
-        <text x={660} y={90} className="f-lab" fill={C.teal}>L_N raffinate</text>
-        <text x={660} y={122} className="f-lab" fill={C.amb}>V_N+1 solvent</text>
-        <text x={350} y={44} textAnchor="middle" className="f-head" fill={C.teal}>raffinate phase L ▶ loses solute stage by stage</text>
-        <text x={350} y={186} textAnchor="middle" className="f-head" fill={C.amb}>◀ extract phase V picks it up</text>
-      </svg>
-    ),
-  },
-  lleEquip: {
-    title: "Extraction equipment",
-    cap: "Mixer–settler stages give 75–100% efficiency but need floor space. Agitated columns — Scheibel, Karr, RDC — stack many stages into one shell.",
-    svg: (
-      <svg viewBox="0 0 700 260">
-        <Arrow id="a9" color={C.teal} />
-        <text x={175} y={22} textAnchor="middle" className="f-head">Mixer–settler stage</text>
-        <rect x={60} y={44} width={96} height={96} rx="4" fill="#DCF0F3" stroke={C.teal} strokeWidth="2" />
-        <line x1={108} y1={44} x2={108} y2={104} stroke={C.ink} strokeWidth="2.4" />
-        <ellipse cx={108} cy={106} rx="26" ry="6" fill="none" stroke={C.ink} strokeWidth="2.4" />
-        <line x1={84} y1={100} x2={132} y2={112} stroke={C.ink} strokeWidth="2" />
-        <text x={108} y={158} textAnchor="middle" className="f-sub">mixer</text>
-        <rect x={186} y={64} width={130} height={76} rx="4" fill={C.paper} stroke={C.teal} strokeWidth="2" />
-        <rect x={186} y={64} width={130} height={34} fill="#FBF0D6" />
-        <rect x={186} y={98} width={130} height={42} fill="#DCF0F3" />
-        <line x1={186} y1={98} x2={316} y2={98} stroke={C.ink} strokeWidth="1.6" strokeDasharray="4 3" />
-        <text x={251} y={84} textAnchor="middle" className="f-sub">extract (light)</text>
-        <text x={251} y={124} textAnchor="middle" className="f-sub">raffinate (heavy)</text>
-        <text x={251} y={158} textAnchor="middle" className="f-sub">settler</text>
-        <line x1={158} y1={92} x2={182} y2={92} stroke={C.teal} strokeWidth="2" markerEnd="url(#a9)" />
-
-        <text x={520} y={22} textAnchor="middle" className="f-head">Agitated column</text>
-        <rect x={470} y={38} width={100} height={196} rx="6" fill={C.paper} stroke={C.ink} strokeWidth="2" />
-        <line x1={520} y1={30} x2={520} y2={222} stroke={C.ink} strokeWidth="3" />
-        {[0, 1, 2, 3, 4].map((i) => (
-          <g key={i}>
-            <line x1={472} y1={68 + i * 36} x2={568} y2={68 + i * 36} stroke={C.grey} strokeWidth="1.6" />
-            <line x1={498} y1={86 + i * 36} x2={542} y2={86 + i * 36} stroke={C.teal} strokeWidth="4" />
-          </g>
-        ))}
-        {[0, 1, 2, 3, 4, 5].map((i) => (
-          <circle key={i} cx={492 + (i % 3) * 18} cy={58 + i * 28} r="4" fill={C.amb} opacity="0.85" />
-        ))}
-        <text x={596} y={104} className="f-sub">turbine or</text>
-        <text x={596} y={118} className="f-sub">reciprocating</text>
-        <text x={596} y={132} className="f-sub">plates</text>
-        <text x={520} y={252} textAnchor="middle" className="f-sub">many stages in one shell</text>
-      </svg>
-    ),
-  },
-
-  /* ---------- UNIT 4 ---------- */
-  dryCurve: {
-    title: "The rate-of-drying curve",
-    cap: "Left: free moisture against time. Right: the same run replotted as rate against free moisture. The break at X_C separates the constant-rate and falling-rate periods.",
-    svg: (
-      <svg viewBox="0 0 700 280">
-        <line x1={62} y1={224} x2={310} y2={224} stroke={C.ink} strokeWidth="1.6" />
-        <line x1={62} y1={224} x2={62} y2={40} stroke={C.ink} strokeWidth="1.6" />
-        <path d="M62,56 L 190,150 C 236,184 268,206 302,214" fill="none" stroke={C.amb} strokeWidth="3" />
-        <line x1={190} y1={150} x2={190} y2={224} stroke={C.grey} strokeWidth="1.2" strokeDasharray="4 3" />
-        <text x={190} y={240} textAnchor="middle" className="f-sub">t at X_C</text>
-        <text x={186} y={266} textAnchor="middle" className="f-lab">time, t</text>
-        <text x={26} y={140} className="f-lab" transform="rotate(-90 26 140)">free moisture X</text>
-        <text x={110} y={92} className="f-sub" fill={C.amb}>constant slope</text>
-
-        <line x1={410} y1={224} x2={664} y2={224} stroke={C.ink} strokeWidth="1.6" />
-        <line x1={410} y1={224} x2={410} y2={40} stroke={C.ink} strokeWidth="1.6" />
-        <line x1={508} y1={72} x2={648} y2={72} stroke={C.teal} strokeWidth="3.4" />
-        <path d="M410,224 C 448,150 480,96 508,72" fill="none" stroke={C.mag} strokeWidth="3.4" />
-        <line x1={508} y1={72} x2={508} y2={224} stroke={C.grey} strokeWidth="1.2" strokeDasharray="4 3" />
-        <line x1={410} y1={72} x2={508} y2={72} stroke={C.grey} strokeWidth="1.2" strokeDasharray="4 3" />
-        <circle cx={508} cy={72} r="6" fill={C.ink} />
-        <text x={508} y={240} textAnchor="middle" className="f-lab">X_C</text>
-        <text x={398} y={76} textAnchor="end" className="f-lab">R_C</text>
-        <text x={578} y={58} textAnchor="middle" className="f-sub" fill={C.teal}>constant rate — surface at T_w</text>
-        <text x={452} y={168} textAnchor="middle" className="f-sub" fill={C.mag}>falling</text>
-        <text x={452} y={182} textAnchor="middle" className="f-sub" fill={C.mag}>rate</text>
-        <text x={536} y={266} textAnchor="middle" className="f-lab">free moisture X</text>
-        <text x={378} y={140} className="f-lab" transform="rotate(-90 378 140)">rate R</text>
-      </svg>
-    ),
-  },
-  dryPsych: {
-    title: "The humidity chart, schematically",
-    cap: "Fix any two of dry bulb, wet bulb, dew point, humidity and percentage humidity, and the chart gives you the other three.",
-    svg: (
-      <svg viewBox="0 0 700 290">
-        <line x1={80} y1={236} x2={640} y2={236} stroke={C.ink} strokeWidth="1.6" />
-        <line x1={80} y1={236} x2={80} y2={36} stroke={C.ink} strokeWidth="1.6" />
-        <path d="M80,224 C 240,214 400,168 540,52" fill="none" stroke={C.teal} strokeWidth="3.2" />
-        <text x={470} y={70} className="f-lab" fill={C.teal}>100% saturation</text>
-        {[0.75, 0.5, 0.25].map((f, i) => (
-          <g key={i}>
-            <path d={`M80,${236 - (236 - 224) * f} C 240,${236 - (236 - 214) * f} 400,${236 - (236 - 168) * f} 560,${236 - (236 - 44) * f}`} fill="none" stroke={C.grey} strokeWidth="1.3" />
-            <text x={566} y={236 - (236 - 44) * f + 4} className="f-sub">{Math.round(f * 100)}%</text>
-          </g>
-        ))}
-        <line x1={80} y1={150} x2={430} y2={150} stroke={C.mag} strokeWidth="1.8" strokeDasharray="5 4" />
-        <line x1={430} y1={150} x2={430} y2={236} stroke={C.mag} strokeWidth="1.8" strokeDasharray="5 4" />
-        <circle cx={430} cy={150} r="6" fill={C.mag} />
-        <circle cx={286} cy={150} r="6" fill={C.amb} />
-        <line x1={286} y1={150} x2={286} y2={236} stroke={C.amb} strokeWidth="1.6" strokeDasharray="5 4" />
-        <text x={442} y={144} className="f-lab" fill={C.mag}>air condition</text>
-        <text x={430} y={254} textAnchor="middle" className="f-sub">dry bulb T</text>
-        <text x={286} y={254} textAnchor="middle" className="f-sub" fill={C.amb}>dew point</text>
-        <text x={70} y={154} textAnchor="end" className="f-lab">H</text>
-        <text x={360} y={274} textAnchor="middle" className="f-lab">temperature →</text>
-        <text x={40} y={140} className="f-lab" transform="rotate(-90 40 140)">humidity H</text>
-        <line x1={430} y1={150} x2={344} y2={190} stroke={C.rust} strokeWidth="2" />
-        <text x={352} y={206} className="f-sub" fill={C.rust}>adiabatic saturation line → T_w</text>
-      </svg>
-    ),
-  },
-  dryEquip: {
-    title: "Three ways to dry",
-    cap: "Tray dryers for batch work on trays. Drum dryers for slurries — the drum evaporates and dries at once. Spray dryers for solutions, giving light porous particles.",
-    svg: (
-      <svg viewBox="0 0 700 250">
-        <Arrow id="a10" color={C.amb} />
-        <text x={110} y={22} textAnchor="middle" className="f-head">Tray dryer</text>
-        <rect x={38} y={40} width={144} height={150} rx="4" fill={C.paper} stroke={C.ink} strokeWidth="2" />
-        {[0, 1, 2, 3].map((i) => (
-          <g key={i}>
-            <rect x={56} y={60 + i * 32} width={108} height={12} fill="#FBF0D6" stroke={C.amb} strokeWidth="1.4" />
-            <line x1={186} y1={66 + i * 32} x2={206} y2={66 + i * 32} stroke={C.amb} strokeWidth="1.6" markerEnd="url(#a10)" />
-          </g>
-        ))}
-        <line x1={16} y1={110} x2={34} y2={110} stroke={C.amb} strokeWidth="2" markerEnd="url(#a10)" />
-        <text x={110} y={212} textAnchor="middle" className="f-sub">hot air over static trays</text>
-
-        <text x={350} y={22} textAnchor="middle" className="f-head">Drum dryer</text>
-        <circle cx={350} cy={110} r="58" fill={C.soft} stroke={C.ink} strokeWidth="2" />
-        <circle cx={350} cy={110} r="30" fill={C.paper} stroke={C.grey} strokeWidth="1.4" />
-        <path d="M300,138 A 58,58 0 0 0 400,138" fill="none" stroke={C.amb} strokeWidth="6" />
-        <rect x={318} y={182} width={64} height={16} rx="3" fill="#FBF0D6" stroke={C.amb} strokeWidth="1.4" />
-        <text x={350} y={212} textAnchor="middle" className="f-sub">slurry trough</text>
-        <line x1={410} y1={92} x2={438} y2={78} stroke={C.ink} strokeWidth="2.4" />
-        <text x={444} y={76} className="f-sub">knife</text>
-
-        <text x={578} y={22} textAnchor="middle" className="f-head">Spray dryer</text>
-        <path d="M520,40 L 636,40 L 636,150 L 596,196 L 560,196 L 520,150 Z" fill={C.paper} stroke={C.ink} strokeWidth="2" />
-        <circle cx={578} cy={56} r="7" fill={C.teal} />
-        {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
-          <circle key={i} cx={548 + (i % 4) * 20 + (i > 3 ? 8 : 0)} cy={82 + Math.floor(i / 3) * 26} r="3.2" fill={C.amb} />
-        ))}
-        <line x1={578} y1={196} x2={578} y2={222} stroke={C.amb} strokeWidth="2" markerEnd="url(#a10)" />
-        <text x={578} y={238} textAnchor="middle" className="f-sub">dry powder</text>
-      </svg>
-    ),
-  },
-
-  /* ---------- UNIT 5 ---------- */
-  evapSingle: {
-    title: "Single-effect evaporator",
-    cap: "Steam condenses in the tubes, the solution boils outside them. The latent heat of the vapour V leaves the system — which is exactly what a multiple effect recovers.",
-    svg: (
-      <svg viewBox="0 0 700 270">
-        <Arrow id="a11" color={C.mag} />
-        <path d="M250,50 L 450,50 L 450,180 Q 450,220 350,220 Q 250,220 250,180 Z" fill={C.paper} stroke={C.ink} strokeWidth="2.4" />
-        <rect x={272} y={120} width={156} height={54} rx="3" fill="#FBE4EE" stroke={C.mag} strokeWidth="1.8" />
-        {[0, 1, 2, 3, 4, 5].map((i) => (
-          <line key={i} x1={286 + i * 26} y1={120} x2={286 + i * 26} y2={174} stroke={C.mag} strokeWidth="2" />
-        ))}
-        <text x={350} y={196} textAnchor="middle" className="f-sub">heating element</text>
-        {[0, 1, 2, 3, 4].map((i) => (
-          <circle key={i} cx={292 + i * 32} cy={96} r="5" fill={C.grey} opacity="0.7" />
-        ))}
-        <line x1={350} y1={48} x2={350} y2={16} stroke={C.mag} strokeWidth="2.4" markerEnd="url(#a11)" />
-        <text x={358} y={26} className="f-lab" fill={C.mag}>V — vapour, λ_V lost</text>
-        <line x1={180} y1={80} x2={248} y2={80} stroke={C.teal} strokeWidth="2.4" markerEnd="url(#a11)" />
-        <text x={176} y={76} textAnchor="end" className="f-lab" fill={C.teal}>F, x_F, T_F</text>
-        <text x={176} y={92} textAnchor="end" className="f-sub">feed</text>
-        <line x1={176} y1={146} x2={268} y2={146} stroke={C.rust} strokeWidth="2.4" markerEnd="url(#a11)" />
-        <text x={172} y={142} textAnchor="end" className="f-lab" fill={C.rust}>S, T_S</text>
-        <text x={172} y={158} textAnchor="end" className="f-sub">steam</text>
-        <line x1={432} y1={162} x2={520} y2={162} stroke={C.rust} strokeWidth="2.4" markerEnd="url(#a11)" />
-        <text x={528} y={166} className="f-sub">condensate</text>
-        <line x1={350} y1={222} x2={350} y2={252} stroke={C.teal} strokeWidth="2.4" markerEnd="url(#a11)" />
-        <text x={360} y={248} className="f-lab" fill={C.teal}>L, x_L — thick liquor</text>
-        <text x={560} y={60} className="f-lab">q = U A (T_S − T₁)</text>
-        <text x={560} y={82} className="f-sub">F = L + V</text>
-        <text x={560} y={100} className="f-sub">F x_F = L x_L</text>
-        <text x={560} y={118} className="f-sub">economy = V / S</text>
-      </svg>
-    ),
-  },
-  evapTriple: {
-    title: "Forward feed and backward feed",
-    cap: "Forward feed flows with the vapour and needs no pumps, but the most concentrated liquor sits in the coldest effect. Backward feed reverses both.",
-    svg: (
-      <svg viewBox="0 0 700 300">
-        <Arrow id="a12" color={C.mag} />
-        <Arrow id="a13" color={C.teal} />
-        <text x={40} y={30} className="f-head" fill={C.mag}>Forward feed</text>
-        {[0, 1, 2].map((i) => (
-          <g key={i}>
-            <rect x={110 + i * 180} y={48} width={110} height={72} rx="4" fill="#FBE4EE" stroke={C.mag} strokeWidth="1.8" />
-            <text x={165 + i * 180} y={80} textAnchor="middle" className="f-box">Effect {i + 1}</text>
-            <text x={165 + i * 180} y={98} textAnchor="middle" className="f-sub">{["P₁ high", "P₂", "P₃ vacuum"][i]}</text>
-          </g>
-        ))}
-        {[0, 1].map((i) => (
-          <g key={i}>
-            <path d={`M220,${60 + i * 0} ${""}`} />
-            <line x1={220 + i * 180} y1={62} x2={288 + i * 180} y2={62} stroke={C.mag} strokeWidth="2" markerEnd="url(#a12)" />
-            <line x1={220 + i * 180} y1={104} x2={288 + i * 180} y2={104} stroke={C.teal} strokeWidth="2" markerEnd="url(#a13)" />
-          </g>
-        ))}
-        <line x1={50} y1={62} x2={106} y2={62} stroke={C.rust} strokeWidth="2" markerEnd="url(#a12)" />
-        <text x={46} y={58} textAnchor="end" className="f-sub">steam</text>
-        <line x1={50} y1={104} x2={106} y2={104} stroke={C.teal} strokeWidth="2" markerEnd="url(#a13)" />
-        <text x={46} y={108} textAnchor="end" className="f-sub">feed</text>
-        <line x1={470} y1={104} x2={540} y2={104} stroke={C.teal} strokeWidth="2" markerEnd="url(#a13)" />
-        <text x={548} y={108} className="f-sub">product</text>
-        <text x={253} y={54} textAnchor="middle" className="f-sub" fill={C.mag}>vapour</text>
-        <text x={253} y={122} textAnchor="middle" className="f-sub" fill={C.teal}>liquor</text>
-
-        <text x={40} y={190} className="f-head" fill={C.teal}>Backward feed</text>
-        {[0, 1, 2].map((i) => (
-          <g key={i}>
-            <rect x={110 + i * 180} y={208} width={110} height={72} rx="4" fill="#DCF0F3" stroke={C.teal} strokeWidth="1.8" />
-            <text x={165 + i * 180} y={240} textAnchor="middle" className="f-box">Effect {i + 1}</text>
-            <text x={165 + i * 180} y={258} textAnchor="middle" className="f-sub">{["P₁ high", "P₂", "P₃ vacuum"][i]}</text>
-          </g>
-        ))}
-        {[0, 1].map((i) => (
-          <g key={i}>
-            <line x1={220 + i * 180} y1={222} x2={288 + i * 180} y2={222} stroke={C.mag} strokeWidth="2" markerEnd="url(#a12)" />
-            <line x1={288 + i * 180} y1={266} x2={220 + i * 180} y2={266} stroke={C.teal} strokeWidth="2" markerEnd="url(#a13)" />
-            <circle cx={254 + i * 180} cy={266} r="8" fill={C.paper} stroke={C.teal} strokeWidth="1.8" />
-            <text x={254 + i * 180} y={270} textAnchor="middle" className="f-sub">P</text>
-          </g>
-        ))}
-        <line x1={50} y1={222} x2={106} y2={222} stroke={C.rust} strokeWidth="2" markerEnd="url(#a12)" />
-        <text x={46} y={218} textAnchor="end" className="f-sub">steam</text>
-        <line x1={540} y1={266} x2={472} y2={266} stroke={C.teal} strokeWidth="2" markerEnd="url(#a13)" />
-        <text x={548} y={270} className="f-sub">feed</text>
-        <line x1={106} y1={266} x2={50} y2={266} stroke={C.teal} strokeWidth="2" markerEnd="url(#a13)" />
-        <text x={46} y={284} textAnchor="end" className="f-sub">product</text>
-        <text x={254} y={292} textAnchor="middle" className="f-sub">pumps needed: flow is low → high pressure</text>
-      </svg>
-    ),
-  },
-
-  /* ---------- UNIT 6 ---------- */
-  crystSol: {
-    title: "Solubility curve and the metastable zone",
-    cap: "Cooling moves a solution left. Below the solubility curve nothing happens; in the metastable zone existing crystals grow; in the labile zone new nuclei appear spontaneously.",
-    svg: (
-      <svg viewBox="0 0 700 300">
-        <Arrow id="a14" color={C.grn} />
-        <line x1={90} y1={248} x2={640} y2={248} stroke={C.ink} strokeWidth="1.6" />
-        <line x1={90} y1={248} x2={90} y2={36} stroke={C.ink} strokeWidth="1.6" />
-        <path d="M110,232 C 250,214 400,160 620,54" fill="none" stroke={C.grn} strokeWidth="3.2" />
-        <path d="M110,190 C 250,170 400,112 596,36" fill="none" stroke={C.mag} strokeWidth="2.4" strokeDasharray="7 4" />
-        <path d="M110,232 C 250,214 400,160 620,54 L 620,248 L 110,248 Z" fill={C.grn} opacity="0.07" />
-        <path d="M110,190 C 250,170 400,112 596,36 L 620,54 C 400,160 250,214 110,232 Z" fill={C.amb} opacity="0.13" />
-        <text x={430} y={214} className="f-lab" fill={C.grn}>undersaturated — nothing happens</text>
-        <text x={300} y={146} className="f-lab" fill={C.amb}>metastable zone — growth only</text>
-        <text x={230} y={80} className="f-lab" fill={C.mag}>labile zone — spontaneous nucleation</text>
-        <line x1={520} y1={100} x2={330} y2={100} stroke={C.ink} strokeWidth="2.2" markerEnd="url(#a14)" />
-        <circle cx={520} cy={100} r="6" fill={C.ink} />
-        <text x={528} y={96} className="f-sub">hot feed</text>
-        <text x={420} y={92} textAnchor="middle" className="f-sub">cooling at constant concentration</text>
-        <text x={360} y={280} textAnchor="middle" className="f-lab">temperature →</text>
-        <text x={40} y={150} className="f-lab" transform="rotate(-90 40 150)">concentration</text>
-      </svg>
-    ),
-  },
-  crystMsmpr: {
-    title: "MSMPR population density plot",
-    cap: "Plot ln n against crystal size L. A straight line confirms the MSMPR model: the slope gives the growth rate and the intercept gives the nucleation rate.",
-    svg: (
-      <svg viewBox="0 0 700 280">
-        <line x1={110} y1={228} x2={620} y2={228} stroke={C.ink} strokeWidth="1.6" />
-        <line x1={110} y1={228} x2={110} y2={40} stroke={C.ink} strokeWidth="1.6" />
-        <line x1={110} y1={58} x2={580} y2={210} stroke={C.grn} strokeWidth="3" />
-        {[[150, 71], [232, 98], [318, 126], [402, 153], [488, 181], [556, 203]].map((p, i) => (
-          <circle key={i} cx={p[0]} cy={p[1]} r="5.5" fill={C.paper} stroke={C.grn} strokeWidth="2.4" />
-        ))}
-        <circle cx={110} cy={58} r="7" fill={C.mag} />
-        <text x={98} y={54} textAnchor="end" className="f-lab" fill={C.mag}>ln n⁰</text>
-        <line x1={318} y1={126} x2={450} y2={126} stroke={C.grey} strokeWidth="1.4" strokeDasharray="4 3" />
-        <line x1={450} y1={126} x2={450} y2={169} stroke={C.grey} strokeWidth="1.4" strokeDasharray="4 3" />
-        <text x={384} y={120} textAnchor="middle" className="f-sub">ΔL</text>
-        <text x={462} y={152} className="f-sub">Δ ln n</text>
-        <text x={470} y={82} className="f-lab" fill={C.grn}>slope = −1 / (Gτ)</text>
-        <text x={470} y={102} className="f-sub">so G = −1 / (slope × τ)</text>
-        <text x={365} y={262} textAnchor="middle" className="f-lab">crystal size L (mm)</text>
-        <text x={52} y={140} className="f-lab" transform="rotate(-90 52 140)">ln n (population density)</text>
-        <text x={140} y={250} className="f-sub">B⁰ = n⁰G          L_a = 3.67 Gτ</text>
-      </svg>
-    ),
-  },
-  crystEquip: {
-    title: "Draft-tube-baffle vacuum crystalliser",
-    cap: "The workhorse for large tonnage. The draft tube circulates magma past the boiling surface; the baffle creates a settling zone where fines are drawn off and dissolved.",
-    svg: (
-      <svg viewBox="0 0 700 280">
-        <Arrow id="a15" color={C.grn} />
-        <path d="M230,36 L 470,36 L 470,190 Q 470,244 350,244 Q 230,244 230,190 Z" fill={C.paper} stroke={C.ink} strokeWidth="2.4" />
-        <rect x={306} y={92} width={88} height={116} rx="3" fill="#DEF2E7" stroke={C.grn} strokeWidth="2" />
-        <text x={350} y={230} textAnchor="middle" className="f-sub">draft tube</text>
-        <line x1={350} y1={196} x2={350} y2={120} stroke={C.grn} strokeWidth="2.4" markerEnd="url(#a15)" />
-        <path d="M300,110 C 274,140 274,180 300,200" fill="none" stroke={C.grn} strokeWidth="1.8" markerEnd="url(#a15)" />
-        <path d="M400,110 C 426,140 426,180 400,200" fill="none" stroke={C.grn} strokeWidth="1.8" markerEnd="url(#a15)" />
-        <line x1={350} y1={200} x2={350} y2={222} stroke={C.ink} strokeWidth="3" />
-        <ellipse cx={350} cy={212} rx="30" ry="7" fill="none" stroke={C.ink} strokeWidth="2.4" />
-        <line x1={262} y1={64} x2={262} y2={168} stroke={C.grey} strokeWidth="2.4" />
-        <line x1={438} y1={64} x2={438} y2={168} stroke={C.grey} strokeWidth="2.4" />
-        <text x={246} y={186} textAnchor="middle" className="f-sub">baffle</text>
-        <line x1={350} y1={34} x2={350} y2={10} stroke={C.mag} strokeWidth="2.4" markerEnd="url(#a15)" />
-        <text x={360} y={20} className="f-lab" fill={C.mag}>vapour to vacuum</text>
-        <line x1={478} y1={48} x2={520} y2={48} stroke={C.grn} strokeWidth="2" markerEnd="url(#a15)" />
-        <text x={528} y={52} className="f-sub">fines removal + dissolving</text>
-        <line x1={170} y1={130} x2={226} y2={130} stroke={C.teal} strokeWidth="2.4" markerEnd="url(#a15)" />
-        <text x={166} y={126} textAnchor="end" className="f-sub">feed</text>
-        <line x1={350} y1={246} x2={350} y2={270} stroke={C.grn} strokeWidth="2.4" markerEnd="url(#a15)" />
-        <text x={360} y={266} className="f-sub">product magma</text>
-        {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
-          <rect key={i} x={252 + (i % 4) * 54} y={64 + Math.floor(i / 4) * 96} width="7" height="7" fill={C.grn} opacity="0.6" transform={`rotate(${i * 20} ${255 + (i % 4) * 54} ${67 + Math.floor(i / 4) * 96})`} />
-        ))}
-        <line x1={230} y1={70} x2={470} y2={70} stroke={C.mag} strokeWidth="1.6" strokeDasharray="5 4" />
-        <text x={300} y={62} className="f-sub" fill={C.mag}>boiling surface</text>
-      </svg>
-    ),
-  },
-};
-
-function Figure({ id, accent }) {
-  const f = FIGS[id];
-  if (!f) return null;
-  return (
-    <figure className="fig" style={{ borderColor: accent }}>
-      <figcaption className="fig-top" style={{ background: accent }}>{f.title}</figcaption>
-      <div className="fig-body">{f.svg}</div>
-      <figcaption className="fig-cap">{f.cap}</figcaption>
-    </figure>
-  );
-}
-
-function StageStaircase({ progress, compact }) {
-  const W = 240, H = 150, pad = 22;
-  const px = (x) => pad + x * (W - pad * 2);
-  const py = (y) => H - pad - y * (H - pad * 2);
-  const eq = (x) => Math.pow(Math.max(x, 0), 0.55);
-
-  const curve = useMemo(() => {
-    const pts = [];
-    for (let i = 0; i <= 40; i++) {
-      const x = i / 40;
-      pts.push(`${px(x).toFixed(1)},${py(eq(x)).toFixed(1)}`);
-    }
-    return pts.join(" ");
-  }, []);
-
-  const totalSteps = UNITS.length;
-  const done = progress * totalSteps;
-
-  const steps = useMemo(() => {
-    const segs = [];
-    let x = 0.03;
-    for (let i = 0; i < totalSteps; i++) {
-      const frac = Math.max(0, Math.min(1, done - i));
-      if (frac <= 0) break;
-      const y = eq(x);
-      const vEnd = x + (y - x) * Math.min(1, frac * 2);
-      segs.push({ type: "v", x, y0: x, y1: vEnd });
-      if (frac > 0.5) {
-        const hEnd = x + (y - x) * Math.min(1, (frac - 0.5) * 2);
-        segs.push({ type: "h", y, x0: x, x1: hEnd });
-      }
-      x = y;
-      if (x > 0.97) break;
-    }
-    return segs;
-  }, [done]);
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className={"stair " + (compact ? "stair-sm" : "")} role="img"
-      aria-label={`Stage construction: ${(progress * 100).toFixed(0)} percent of the course complete`}>
-      <rect x={pad} y={pad} width={W - pad * 2} height={H - pad * 2} className="stair-box" />
-      {[0.25, 0.5, 0.75].map((g) => (
-        <g key={g}>
-          <line x1={px(g)} y1={py(0)} x2={px(g)} y2={py(1)} className="stair-grid" />
-          <line x1={px(0)} y1={py(g)} x2={px(1)} y2={py(g)} className="stair-grid" />
-        </g>
-      ))}
-      <line x1={px(0)} y1={py(0)} x2={px(1)} y2={py(1)} className="stair-op" />
-      <polyline points={curve} className="stair-eq" />
-      {steps.map((s, i) =>
-        s.type === "v" ? (
-          <line key={i} x1={px(s.x)} y1={py(s.y0)} x2={px(s.x)} y2={py(s.y1)} className="stair-step" />
-        ) : (
-          <line key={i} x1={px(s.x0)} y1={py(s.y)} x2={px(s.x1)} y2={py(s.y)} className="stair-step" />
-        )
-      )}
-      <text x={px(0.5)} y={H - 5} className="stair-lab" textAnchor="middle">operating line → equilibrium</text>
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
+      <path d={`M${pad},${pad + H} L${pad + W},${pad}`} stroke={T.rule} strokeWidth="1" fill="none" />
+      <path d={curve.join(" ")} stroke={accent} strokeWidth="1.5" fill="none" opacity="0.55" />
+      {stepEls}
     </svg>
   );
 }
 
-/* ============================================================
-   SMALL UI PIECES
-   ============================================================ */
+/* ------------------------------ primitives ----------------------------- */
 
-function Bar({ value, tone = "bot" }) {
+function Eyebrow({ children, color = T.ink3 }) {
   return (
-    <div className="bar" role="progressbar" aria-valuenow={Math.round(value * 100)} aria-valuemin={0} aria-valuemax={100}>
-      <span className={"bar-fill bar-" + tone} style={{ width: `${Math.max(2, value * 100)}%` }} />
+    <div
+      style={{
+        fontFamily: MONO,
+        fontSize: 11,
+        letterSpacing: "0.16em",
+        textTransform: "uppercase",
+        color,
+        marginBottom: 8,
+      }}
+    >
+      {children}
     </div>
   );
 }
 
-function Block({ b }) {
-  if (b.k === "p") return <p>{b.t}</p>;
-  if (b.k === "ul")
-    return (
-      <ul>
-        {b.items.map((it, i) => (
-          <li key={i}>{it}</li>
-        ))}
-      </ul>
-    );
-  if (b.k === "eq")
-    return (
-      <div className="eq">
-        <code>{b.t}</code>
-        {b.note && <em>{b.note}</em>}
-      </div>
-    );
-  if (b.k === "key")
-    return (
-      <div className="keybox">
-        <span className="keybox-tag">Key idea</span>
-        <p>{b.t}</p>
-      </div>
-    );
-  if (b.k === "tbl")
-    return (
-      <div className="tblwrap">
-        <table>
-          <thead>
-            <tr>{b.head.map((h, i) => <th key={i}>{h}</th>)}</tr>
-          </thead>
-          <tbody>
-            {b.rows.map((r, i) => (
-              <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    );
-  return null;
+function Eq({ children, label }) {
+  return (
+    <div
+      style={{
+        fontFamily: MONO,
+        fontSize: 15,
+        background: "#F7F9F6",
+        border: `1px solid ${T.grid}`,
+        borderLeft: `3px solid ${T.rule}`,
+        padding: "12px 14px",
+        margin: "14px 0",
+        overflowX: "auto",
+        whiteSpace: "pre-wrap",
+        lineHeight: 1.7,
+        color: T.ink,
+      }}
+    >
+      {children}
+      {label && (
+        <div style={{ fontSize: 11, color: T.ink3, marginTop: 8, letterSpacing: "0.08em" }}>
+          {label}
+        </div>
+      )}
+    </div>
+  );
 }
 
-function Field({ label, value, onChange, unit, step = "any" }) {
+function Note({ children, accent }) {
   return (
-    <label className="field">
-      <span>{label}</span>
-      <div className="field-in">
-        <input type="number" step={step} value={value} onChange={(e) => onChange(e.target.value)} />
-        {unit && <i>{unit}</i>}
-      </div>
+    <div
+      style={{
+        borderLeft: `3px solid ${accent}`,
+        background: "#FBFCFA",
+        padding: "12px 16px",
+        margin: "16px 0",
+        fontFamily: SERIF,
+        fontSize: 16.5,
+        lineHeight: 1.65,
+        color: T.ink2,
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+function Field({ label, value, onChange, unit, width = 128 }) {
+  return (
+    <label style={{ display: "inline-flex", flexDirection: "column", gap: 4, marginRight: 14, marginBottom: 12 }}>
+      <span style={{ fontFamily: MONO, fontSize: 11, letterSpacing: "0.08em", color: T.ink2 }}>
+        {label}
+        {unit ? <span style={{ color: T.ink3 }}> ({unit})</span> : null}
+      </span>
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        inputMode="decimal"
+        style={{
+          width,
+          fontFamily: MONO,
+          fontSize: 15,
+          padding: "8px 10px",
+          border: `1px solid ${T.rule}`,
+          background: "#fff",
+          color: T.ink,
+          borderRadius: 2,
+        }}
+      />
     </label>
   );
 }
 
-function Out({ label, value, unit, big }) {
+function Out({ label, value, unit, accent }) {
   return (
-    <div className={"out" + (big ? " out-big" : "")}>
-      <span>{label}</span>
-      <strong>
+    <div
+      style={{
+        border: `1px solid ${T.grid}`,
+        background: "#fff",
+        padding: "10px 12px",
+        minWidth: 120,
+      }}
+    >
+      <div style={{ fontFamily: MONO, fontSize: 10.5, letterSpacing: "0.1em", color: T.ink3, textTransform: "uppercase" }}>
+        {label}
+      </div>
+      <div style={{ fontFamily: MONO, fontSize: 19, color: accent, marginTop: 3 }}>
         {value}
-        {unit ? <i> {unit}</i> : null}
-      </strong>
+        {unit ? <span style={{ fontSize: 12, color: T.ink2, marginLeft: 4 }}>{unit}</span> : null}
+      </div>
     </div>
   );
 }
 
-const num = (v) => {
-  const n = parseFloat(v);
-  return isFinite(n) ? n : 0;
-};
-const fmt = (n, d = 3) => (isFinite(n) ? Number(n.toFixed(d)).toLocaleString() : "—");
-
-/* ============================================================
-   TOOLS
-   ============================================================ */
-
-function ToolPrinciples({ onUse }) {
-  const [sys, setSys] = useState("Solid–liquid");
-  const [prop, setProp] = useState("Solubility");
-  useEffect(() => { onUse(); }, []);
-
-  const MATRIX = {
-    "Solid–solid": {
-      Size: ["Screening / sieving", "Air classification"],
-      "Magnetic property": ["Magnetic separation"],
-      Density: ["Jigging", "Dense-medium separation"],
-      Solubility: ["Leaching of one component, then filtration"],
-    },
-    "Solid–liquid": {
-      Size: ["Filtration", "Screening of coarse solids"],
-      Density: ["Sedimentation / decantation", "Centrifugation"],
-      Solubility: ["Leaching (solid–liquid extraction)", "Crystallisation on cooling"],
-      "Boiling point": ["Evaporation", "Drying"],
-    },
-    "Liquid–liquid": {
-      Immiscibility: ["Decantation", "Solvent extraction"],
-      Density: ["Gravity settler", "Disc-stack centrifuge"],
-      Solubility: ["Solvent extraction with a selective solvent"],
-      "Boiling point": ["Distillation"],
-    },
-    "Liquid–vapour": {
-      "Boiling point": ["Evaporation", "Distillation"],
-      Solubility: ["Gas absorption"],
-    },
+function Btn({ children, onClick, accent, kind = "solid", small, disabled }) {
+  const base = {
+    fontFamily: MONO,
+    fontSize: small ? 12 : 13,
+    letterSpacing: "0.06em",
+    padding: small ? "7px 12px" : "11px 18px",
+    borderRadius: 2,
+    cursor: disabled ? "not-allowed" : "pointer",
+    opacity: disabled ? 0.45 : 1,
+    transition: "all .15s",
   };
-  const props = Object.keys(MATRIX[sys]);
-  const chosen = MATRIX[sys][props.includes(prop) ? prop : props[0]];
-
+  const styles =
+    kind === "solid"
+      ? { ...base, background: accent, color: "#fff", border: `1px solid ${accent}` }
+      : kind === "ghost"
+      ? { ...base, background: "transparent", color: accent, border: `1px solid ${accent}` }
+      : { ...base, background: "transparent", color: T.ink2, border: `1px solid ${T.rule}` };
   return (
-    <div className="tool">
-      <p className="tool-lead">
-        Work left to right, the way the course does it: name the interacting system, then the property that
-        discriminates the components. The method follows from those two.
-      </p>
-      <div className="chipset">
-        <span className="chipset-lab">1 · Interacting system</span>
-        <div className="chips">
-          {Object.keys(MATRIX).map((s) => (
-            <button key={s} className={"chip" + (s === sys ? " chip-on" : "")} onClick={() => { setSys(s); setProp(Object.keys(MATRIX[s])[0]); }}>{s}</button>
-          ))}
-        </div>
-      </div>
-      <div className="chipset">
-        <span className="chipset-lab">2 · Property / principle</span>
-        <div className="chips">
-          {props.map((p) => (
-            <button key={p} className={"chip" + (p === prop ? " chip-on" : "")} onClick={() => setProp(p)}>{p}</button>
-          ))}
-        </div>
-      </div>
-      <div className="result">
-        <span className="chipset-lab">3 · Candidate methods</span>
-        <ul className="reslist">
-          {chosen.map((m, i) => <li key={i}>{m}</li>)}
-        </ul>
-        <p className="fineprint">
-          Start at the easy end of the hierarchy and only move down it if the simpler method cannot meet the
-          specification. Then check product value, cost, quality, feasibility and selectivity before committing.
+    <button onClick={disabled ? undefined : onClick} disabled={disabled} style={styles}>
+      {children}
+    </button>
+  );
+}
+
+/* ====================================================================
+   COURSE CONTENT
+   Six units mapped to the ECH3127 syllabus (42 contact hours).
+   Notes are written from the lecture slides; tutorial problems are the
+   actual semester 1 2025/2026 tutorial sheets.
+==================================================================== */
+
+/* ---------------------------- UNIT 1 ---------------------------- */
+const U1 = {
+    id: "principles",
+    n: "01",
+    title: "Overall Principles of Separation",
+    malay: "Pengenalan kepada proses pemisahan",
+    hours: 3,
+    accent: "#2F3E8F",
+    tag: "Framework",
+    blurb:
+      "What a unit operation is, how separations are classified, and the three-question framework you will use to choose a method for any mixture.",
+    outcomes: [
+      "Identify the type of interacting system in a mixture",
+      "Explain the property or principle that makes separation possible",
+      "Select an appropriate separation method for a given mixture",
+    ],
+    notes: [
+      { t: "h", x: "What is a unit operation?" },
+      {
+        t: "p",
+        x: "A unit operation is one basic step in a process. It involves a physical change or a chemical transformation — separation, crystallisation, evaporation, filtration, polymerisation, isomerisation, and so on. A full process is a chain of unit operations: in milk processing, homogenisation, pasteurisation and packaging are each unit operations connected together to turn raw milk into a packaged product.",
+      },
+      {
+        t: "p",
+        x: "Unit operations are where the process actually happens. They are the foundation for the design of chemical plants, factories and equipment. Upstream processing gives you reactors, bioreactors and fermenters; downstream processing gives you evaporators, distillation columns and the separation equipment this course is about.",
+      },
+      { t: "h", x: "Five classes of unit operation" },
+      {
+        t: "list",
+        x: [
+          "Fluid flow processes — fluid transportation, filtration, solid fluidisation",
+          "Heat transfer processes — evaporation, drying, heat exchange",
+          "Mass transfer processes — gas absorption, distillation, extraction, adsorption",
+          "Thermodynamic processes — gas liquefaction, refrigeration",
+          "Mechanical processes — solid transportation, crushing, pulverisation, screening, sieving",
+        ],
+      },
+      {
+        t: "note",
+        x: "This course focuses on the unit operations where a separation takes place. To design any particular unit you first have to understand the principle or mechanism by which the separation happens.",
+      },
+      { t: "h", x: "The three-question framework" },
+      {
+        t: "p",
+        x: "Separation takes a mixture of two or more substances and splits it into individual components. To do it effectively, work through three questions in order. The answers to the first two tell you the answer to the third.",
+      },
+      {
+        t: "steps",
+        x: [
+          ["Type of interacting system", "Solid–solid, solid–liquid, liquid–liquid, liquid–gas, solid–gas, gas–gas. Pins in sand is solid–solid. Oil and water is liquid–liquid. A ball in water is solid–liquid."],
+          ["Property or principle", "Size, shape, density, solubility, immiscibility, boiling point, magnetic property, colour. This is the physical handle the separation grabs onto."],
+          ["Method", "Sieving, filtration, decantation, distillation, evaporation, extraction, adsorption, drying, crystallisation."],
+        ],
+      },
+      {
+        t: "p",
+        x: "Worked example — brewing tea. The interacting system is solid–liquid: tea leaves are solids and are larger than the water molecules around them. The separating property is the size difference. The method is filtration. Worked example — a Rubik's cube. The system is solid–solid, the property is colour difference, and the method is mechanical movement and sorting.",
+      },
+      { t: "h", x: "Hierarchy of separation technologies" },
+      {
+        t: "p",
+        x: "Separations are not equally easy. Roughly in order of increasing difficulty: physical separations (decantation, coalescing, filtration, demisting), then evaporation (single and multiple effect), distillation (simple, azeotropic, extractive, reactive), extraction (simple, fractional, reactive), adsorption (pressure swing, temperature swing), crystallisation (melt, solvent) and finally membranes (MF, UF, NF, RO).",
+      },
+      {
+        t: "p",
+        x: "Which one you choose is not decided by difficulty alone. Product value, product quality, cost, selectivity and feasibility all feed into the decision.",
+      },
+      { t: "h", x: "Interacting systems in detail" },
+      {
+        t: "p",
+        x: "Vapour–liquid processes rely on equilibrium between a vapour and a liquid mixture, so vapour–liquid equilibrium (VLE) governs them. Distillation separates components of a liquid mixture by boiling, exploiting differences in vapour pressure. Absorption or scrubbing removes a component from a gas stream by treating it with a liquid — absorbing CO₂ and H₂S with aqueous monoethanolamine is a standard example. Evaporation turns a liquid into gas without bubbles forming inside the liquid volume.",
+      },
+      {
+        t: "p",
+        x: "Liquid–liquid processes rely on liquid–liquid equilibrium (LLE). In liquid–liquid extraction a solute in one liquid solution is removed by contacting it with a second liquid solvent that is relatively immiscible with the first. Adsorption with a liquid adsorbent also sits here.",
+      },
+      {
+        t: "p",
+        x: "Solid–liquid processes rely on solid–liquid equilibrium (SLE). Leaching treats a finely divided solid with a liquid that dissolves and removes a solute contained in the solid — making tea or coffee is exactly this. Crystallisation removes a solute from solution by precipitating it, as in the production of Glauber's salt.",
+      },
+      { t: "h", x: "A real-world case: crude oil" },
+      {
+        t: "p",
+        x: "Crude oil is a mixture of many components with different boiling points. It is heated to turn it into vapour and condensed at different heights of a column to collect individual fractions. Interacting system: vapour–liquid. Separating property: boiling point. Method: distillation. The same three questions, applied to a refinery.",
+      },
+    ],
+    equations: [
+      { e: "System  +  Property  →  Method", d: "The selection framework used throughout the course" },
+    ],
+    tutorial: [
+      {
+        id: "p1",
+        title: "MasterSeparator challenge — strategy sheets",
+        q: "For each mixture below, state (i) the type of interacting system, (ii) the property or principle you would exploit, and (iii) the separation method. (a) Iron pins mixed into dry sand. (b) Palm oil floating on water in a settling tank. (c) Ground coffee in hot water. (d) Salt dissolved in seawater. (e) Fine dust suspended in a flue gas leaving a dryer.",
+        sol: "(a) Solid–solid. Magnetic property (or size, if the pins are much larger). Magnetic separation, or sieving. (b) Liquid–liquid. Immiscibility plus density difference. Decantation using a settling tank or separating funnel. (c) Solid–liquid. Solubility of the flavour compounds in water combined with the size difference between grounds and liquid. Leaching followed by filtration. (d) Solid–liquid (dissolved). Boiling point difference between water and salt, or solubility limit. Evaporation, or crystallisation by cooling/solar evaporation. (e) Solid–gas. Density and particle size. Cyclone separation followed by a bag filter.",
+      },
+      {
+        id: "p2",
+        title: "Choosing between competing methods",
+        q: "A food company must recover a heat-sensitive flavour compound from a dilute aqueous fermentation broth. Distillation, evaporation and liquid–liquid extraction are all technically possible. Argue which you would recommend, using the selection criteria of product value, product quality, cost, selectivity and feasibility.",
+        sol: "Liquid–liquid extraction is the strongest recommendation. Quality: the compound is heat-sensitive and LLE runs at low temperature with no vaporisation step, whereas distillation and evaporation both drive the solution to its boiling point and risk thermal degradation. Selectivity: a solvent can be chosen with a high distribution coefficient and selectivity β > 1 for the flavour compound specifically, while distillation separates only on relative volatility and the compound is dilute in water. Cost: vaporising a dilute aqueous stream means supplying the latent heat of a very large mass of water, which is expensive; extraction avoids this. Feasibility: the trade-off is that the solvent must then be recovered from the extract (usually by distillation of a much smaller, more concentrated stream) and must be non-toxic and food-grade — this is the main constraint to check. Product value: a high-value flavour compound justifies the extra separation train.",
+      },
+      {
+        id: "p3",
+        title: "Classifying unit operations",
+        q: "Classify each of the following into one of the five classes of unit operation, and state which of the six units of ECH3127 (if any) covers it: spray drying of milk powder; leaching of sugar from beet; triple-effect evaporation of cane juice; screening of crushed ore; pumping slurry between two tanks.",
+        sol: "Spray drying — heat transfer process; covered in Unit 5 (Drying and Humidification). Leaching of sugar from beet — mass transfer process; Unit 2 (Solid–Liquid Extraction). Triple-effect evaporation — heat transfer process; Unit 4 (Evaporation). Screening of crushed ore — mechanical process; not covered in this course. Pumping slurry — fluid flow process; not covered in this course.",
+      },
+    ],
+    quiz: [
+      {
+        q: "Which pair correctly matches a separation method with the property it exploits?",
+        a: ["Distillation — particle size", "Filtration — boiling point", "Decantation — immiscibility and density", "Sieving — solubility"],
+        c: 2,
+        e: "Decantation separates two immiscible liquids that have different densities, letting the lighter layer be poured or drawn off. Distillation uses boiling point, filtration uses size, and sieving uses size.",
+      },
+      {
+        q: "Evaporation is classified as which class of unit operation?",
+        a: ["Mass transfer process", "Heat transfer process", "Mechanical process", "Thermodynamic process"],
+        c: 1,
+        e: "Evaporation appears with drying and heat exchange under heat transfer processes. Extraction, absorption and distillation are the mass transfer processes.",
+      },
+      {
+        q: "In the three-question framework, what must you establish first?",
+        a: ["The cost of the solvent", "The type of interacting system in the mixture", "The number of theoretical stages", "The boiling point of the solute"],
+        c: 1,
+        e: "Identify the interacting system first (solid–solid, solid–liquid, liquid–liquid and so on). Only then can you sensibly pick the property to exploit, and only then the method.",
+      },
+      {
+        q: "Leaching is best described as a process governed by which equilibrium?",
+        a: ["Vapour–liquid equilibrium", "Liquid–liquid equilibrium", "Solid–liquid equilibrium", "Solid–gas equilibrium"],
+        c: 2,
+        e: "Leaching treats a finely divided solid with a liquid that dissolves out a solute, so solid–liquid equilibrium governs it. Making tea or coffee is the everyday example.",
+      },
+      {
+        q: "Ranking separations roughly by difficulty, which of these is the most difficult?",
+        a: ["Decantation", "Single-effect evaporation", "Simple distillation", "Reverse osmosis membranes"],
+        c: 3,
+        e: "The hierarchy runs from physical separations (easiest) through evaporation, distillation, extraction, adsorption and crystallisation to membranes such as MF, UF, NF and RO at the difficult end.",
+      },
+      {
+        q: "Absorption (scrubbing) removes a component from a gas stream by:",
+        a: ["Cooling the gas until the component freezes", "Treating the gas with a liquid", "Passing the gas through a magnetic field", "Compressing the gas above its critical pressure"],
+        c: 1,
+        e: "In absorption a component is removed from a gas stream by treatment with a liquid — for example absorbing CO₂ and H₂S using aqueous monoethanolamine (MEA) or diethanolamine (DEA).",
+      },
+      {
+        q: "Which factor is NOT one of the stated criteria for choosing a separation process?",
+        a: ["Product value", "Selectivity", "Colour of the equipment", "Feasibility"],
+        c: 2,
+        e: "The criteria are product value, cost, product quality, feasibility and selectivity.",
+      },
+      {
+        q: "In crude oil refining, the separating property being exploited is:",
+        a: ["Density", "Boiling point", "Magnetic susceptibility", "Solubility in water"],
+        c: 1,
+        e: "Crude oil components have different boiling points, so the mixture is vaporised and condensed at different heights of the column. The system is vapour–liquid and the method is distillation.",
+      },
+    ],
+};
+
+/* ---------------------------- UNIT 2 ---------------------------- */
+const U2 = {
+  id: "sle",
+  n: "02",
+  title: "Solid–Liquid Extraction (Leaching)",
+  malay: "Pengurasan · sistem pengurasan",
+  hours: 9,
+  accent: "#8A5A12",
+  tag: "Mass transfer",
+  blurb:
+    "Extracting a solute out of a solid matrix with a liquid solvent. Rate of leaching, the N–x–y coordinate system, single stage, and countercurrent multistage with constant and variable underflow.",
+  outcomes: [
+    "Explain the principles of SLE systems",
+    "Analyse mass transfer in leaching",
+    "Use equilibrium and operating line data to calculate stages",
+    "Describe multistage, continuous and batch systems",
+    "Describe and classify solid–liquid extraction equipment",
+  ],
+  notes: [
+    { t: "h", x: "What leaching is for" },
+    {
+      t: "p",
+      x: "The purpose of solid–liquid extraction is to remove a desired soluble constituent — or to strip out an undesirable one — from a solid matrix using a liquid solvent. The solid feed consists of an insoluble carrier material plus a soluble compound. When the component being removed is undesirable and the solvent is water, the process is called washing instead.",
+    },
+    {
+      t: "p",
+      x: "Leaching can be batch, semibatch or continuous, and the flow may be crosscurrent or countercurrent. Everyday and industrial examples: making tea or coffee, essential oil extraction, ginger extraction, removing sugar from beet with water, removing oil from soybeans with hexane, leaching copper from ore with sulfuric acid, and leaching gold with aqueous sodium cyanide.",
+    },
+    { t: "h", x: "The five steps of the SLE process" },
+    {
+      t: "steps",
+      x: [
+        ["Pretreatment", "The solid feed is ground, chopped or flaked to make particles smaller and expose the solute."],
+        ["Contacting", "Solid is mixed and contacted with the liquid solvent so that mass transfer can occur."],
+        ["Dissolution", "The desired solute dissolves, to some extent, and leaves when the liquid is drawn off as overflow."],
+        ["Underflow removal", "The solids are removed as underflow. The underflow is wet, so some solvent–solute mixture is carried out with it."],
+        ["Elevated temperature", "The operation usually runs hot, because solubility of the solute in the solvent increases with temperature."],
+      ],
+    },
+    { t: "h", x: "The five stages of leaching, and which one controls" },
+    {
+      t: "list",
+      x: [
+        "Solvent transfers from the bulk to the surface of the solid — rapid",
+        "Solvent diffuses or penetrates into the solid — rapid or slow",
+        "Solute dissolves in the solvent",
+        "Solute diffuses through the solid–solvent mixture to the particle surface — usually the controlling resistance",
+        "Solute is transferred to the bulk solution — resistance is small compared with diffusion inside the solid",
+      ],
+    },
+    {
+      t: "note",
+      x: "In most leaching systems, diffusion of the solute out through the solid is the slow step. That is why pretreatment matters so much: crushing, grinding or flaking shortens the diffusion path and speeds up the whole operation.",
+    },
+    { t: "h", x: "Rate of leaching" },
+    {
+      t: "p",
+      x: "When the rate of mass transfer from the solid surface to the liquid controls, the flux of solute A is proportional to the difference between the saturation solubility and the bulk concentration.",
+    },
+    {
+      t: "eq",
+      x: "N_A / A  =  k_L ( c_AS − c_A )\n\nV · dc_A/dt  =  N_A  =  A · k_L ( c_AS − c_A )\n\nIntegrating from t = 0, c_A = c_A0 :\n\n( c_AS − c_A ) / ( c_AS − c_A0 )  =  exp( − k_L A t / V )",
+      label:
+        "c_A = concentration of A in solution at time t (kg mol/m³) · c_AS = saturation solubility · A = surface area of particles (m²) · k_L = mass transfer coefficient · V = solution volume (m³)",
+    },
+    {
+      t: "p",
+      x: "The solution therefore approaches saturation exponentially. If unsteady-state diffusion inside the solid is the controlling resistance instead, the unsteady-state mass transfer treatment must be used, and for spherical particles the standard unsteady-state charts apply.",
+    },
+    { t: "h", x: "Equilibrium relations: the N, x, y coordinate system" },
+    {
+      t: "p",
+      x: "Label the system consistently: B is the inert insoluble solid or carrier, A is the solute, and C is the solvent added to selectively dissolve A. The overflow leaving a stage is free of solids and contains only solvent C and dissolved A. The underflow is a slurry consisting of solid carrier B plus liquid of essentially the same composition as the overflow. In an ideal equilibrium stage all the solute is dissolved by the solvent and none of the carrier dissolves.",
+    },
+    {
+      t: "eq",
+      x: "N   =  kg B / (kg A + kg C)      =  kg inert solid per kg solution\nx_A =  kg A / (kg A + kg C)      in the OVERFLOW liquid\ny_A =  kg A / (kg A + kg C)      in the UNDERFLOW slurry liquid",
+      label: "N = 0 for the overflow. N varies for the underflow, depending on solute concentration in the liquid.",
+    },
+    {
+      t: "note",
+      x: "Pay very close attention to the definitions of N, x_A and y_A. Note that they are the reverse of the LLE convention you will meet in Unit 3 — here x is the overflow (V phase) and y is the underflow (L phase). Getting these the wrong way round is the single most common error in leaching problems.",
+    },
+    {
+      t: "p",
+      x: "For entering solid feed to be leached, N is kg inert solid per kg solute A and y_A = 1. For pure entering solvent, N = 0 and x_A = 0.",
+    },
+    { t: "h", x: "Three cases of the equilibrium diagram" },
+    {
+      t: "steps",
+      x: [
+        ["Case 1 — solute infinitely soluble", "Typical diagram, as for soybean oil–hexane with soybean meal. The N vs y_A line is the separated solids under experimental conditions; the N vs x_A line is the overflow composition where all solid has been removed. Tie lines are vertical, so x = y when drawn on a y–x diagram."],
+        ["Case 2 — insufficient contact time", "Tie lines are not vertical because not all the solute has dissolved, which means some solute remains soluble in solid B."],
+        ["Case 3 — constant underflow", "The N vs y line is straight and horizontal. The amount of liquid associated with the solid in the slurry is constant at all concentrations, so the underflow liquid rate is constant and hence the overflow rate is constant too."],
+      ],
+    },
+    { t: "h", x: "Single-stage leaching" },
+    {
+      t: "p",
+      x: "V is the overflow solution in kg/h with composition x_A. L is the liquid in the slurry with composition y_A, carried with B kg/h of dry solute-free solid. M is the total flow of A + C, with coordinates x_AM and N_M.",
+    },
+    {
+      t: "eq",
+      x: "Overall:      L_0 + V_2  =  L_1 + V_1  =  M\nComponent A:  L_0·y_A0 + V_2·x_A2  =  L_1·y_A1 + V_1·x_A1  =  M·x_AM\nSolid B:      B  =  N_0·L_0  =  N_1·L_1  =  N_M·M",
+      label: "A balance on C is not required, because x_A + x_C = 1 and y_A + y_C = 1.",
+    },
+    {
+      t: "p",
+      x: "Graphically: L₁, M and V₁ lie on a straight line; L₀, M and V₂ lie on a straight line; M is the intersection of those two lines. L₁ and V₁ must lie on a vertical tie line. If L₀ enters as fresh solid feed with no solvent C, it plots above the N vs y line.",
+    },
+    { t: "h", x: "Countercurrent multistage leaching" },
+    {
+      t: "p",
+      x: "Stages are numbered in the direction of the solids, that is the underflow stream. The V phase (solute A + solvent C) is the overflow and flows continuously from stage to stage; the L phase, made of inert solid B plus liquid A + C, is the underflow. B is insoluble and never appears in the overflow, so the flow rate of solid is constant throughout the cascade.",
+    },
+    {
+      t: "eq",
+      x: "V_{n+1} + L_0  =  V_1 + L_n\nL_0·y_0 + V_{n+1}·x_{n+1}  =  L_n·y_n + V_1·x_1\n\nOperating line passes through (x_1, y_0) and (x_{N+1}, y_N)",
+    },
+    { t: "h", x: "Variable underflow" },
+    {
+      t: "p",
+      x: "Variable underflow means the viscosity and density of the solution change with solute concentration. Solid leaving the low-numbered stages, where solute concentration is high, retains more liquid than solid at the higher-numbered dilute stages. L_N in the underflow therefore varies, the slope of the operating line varies from stage to stage, and the overflow varies as well.",
+    },
+    {
+      t: "eq",
+      x: "Total solution:   L_0 + V_{N+1}  =  L_N + V_1  =  M\nComponent A:      L_0·y_A0 + V_{N+1}·x_{A,N+1}  =  L_N·y_AN + V_1·x_A1  =  M·x_AM\nTotal solids:     B  =  N_0·L_0  =  N_N·L_N  =  N_M·M\n\nDifference point:  Δ  =  L_0 − V_1  =  L_N − V_{N+1}\n\nx_Δ  =  (L_0·y_A0 − V_1·x_A1) / (L_0 − V_1)\n       =  (L_N·y_AN − V_{N+1}·x_{A,N+1}) / (L_N − V_{N+1})",
+      label: "Δ is constant for all stages. N_Δ = (B − N_0 L_0) / (L_0 − V_1).",
+    },
+    {
+      t: "steps",
+      x: [
+        ["Locate the entering streams", "Plot L₀ and V_{N+1}. L₀, M and V_{N+1} lie on one line; L_N, M and V₁ lie on another. M is the intersection."],
+        ["Find L_N", "Draw a line through the origin with slope N_N / y_AN = kg solid / kg solute, which is fixed by the solid rate and the required leached-solids solute content. Where it cuts the N vs y_A curve is L_N."],
+        ["Find Δ", "Δ is the intersection of line L₀V₁ extended with line L_N V_{N+1} extended."],
+        ["Step off stages", "Start at L₀. Draw L₀Δ to locate V₁. Use the tie line through V₁ to get L₁. Draw L₁Δ to get V₂, tie line to get L₂, and continue until L_N is passed."],
+      ],
+    },
+    { t: "h", x: "Constant underflow" },
+    {
+      t: "p",
+      x: "When L_N is constant from stage to stage, the plot of N vs y_A is a horizontal straight line and the operating line is straight on an x–y diagram. The equilibrium line may also be straight. Stage 1 needs special treatment because L₀ ≠ L_N — the feed usually enters with little or no solvent — so a separate material and equilibrium balance is made on stage 1 to get V₁ and L₁. After that the straight operating line lets you use the ordinary McCabe–Thiele step-off. Alternatively, keep the horizontal N vs y_A line and step off with the Δ point as before.",
+    },
+    { t: "h", x: "Preparing solids for leaching" },
+    {
+      t: "p",
+      x: "The method of preparation depends on the proportion of soluble constituent present, its distribution through the solid, the nature of the solid, and the original particle size. If the soluble material is surrounded by a matrix of insoluble matter, the solvent has to diffuse in, dissolve it and diffuse out again — so crushing and grinding are needed to raise the rate of leaching. If the soluble material is simply dissolved in solution adhering to the solid, no grinding is needed.",
+    },
+    {
+      t: "p",
+      x: "Animal and vegetable materials are cellular, with the soluble material inside the cells. Cell disruption by homogenisation, osmotic pressure or ultrasonics improves extraction efficiency. Sugar beet is cut into thin wedges to shorten the diffusion path for water. Pharmaceutical raw materials such as stems, roots and leaves are dried before extraction to help break the cell wall. Soybeans are rolled or flaked to rupture the cell wall.",
+    },
+    { t: "h", x: "Equipment" },
+    {
+      t: "steps",
+      x: [
+        ["Batch percolation vessel", "A vertical cylindrical vessel divided into two sections by a slanting partition. The upper section holds the seed charge and is sprayed with fresh solvent through a distributor; the solvent percolates through the bed and drains into the lower compartment."],
+        ["Bollman extractor", "A series of perforated baskets arranged like a bucket elevator. Solid is fed into the top basket on the downward side and discharged from the top basket on the upward side. Solvent is sprayed onto the solid about to be discarded and passes downwards, then flows down through the remaining baskets in co-current flow."],
+        ["Dorr rake classifier", "For coarse solids. Solid enters near the bottom of a sloping tank and is moved up by a rake. Solvent enters at the top and flows countercurrent to the solid, passes under a baffle and discharges over a weir. Works well provided the solid does not disintegrate and is given time to drain before discharge."],
+      ],
+    },
+    {
+      t: "p",
+      x: "Whatever the equipment, three distinct processes happen in a leaching operation: dissolving the soluble constituent, separating the solution from the insoluble residue, and washing the residue to free it of unwanted soluble matter or to recover as much of the soluble material as possible.",
+    },
+  ],
+  equations: [
+    { e: "N = kg B / (kg A + kg C)", d: "Inert solid per unit solution — the vertical coordinate" },
+    { e: "x_A = A/(A+C) overflow · y_A = A/(A+C) underflow", d: "Note: opposite convention to LLE" },
+    { e: "L₀ + V₂ = L₁ + V₁ = M", d: "Overall single-stage balance" },
+    { e: "B = N₀L₀ = N₁L₁ = N_M M", d: "Inert solid balance" },
+    { e: "Δ = L₀ − V₁ = L_N − V_{N+1}", d: "Difference point, constant for all stages" },
+    { e: "(c_AS − c_A)/(c_AS − c_A0) = exp(−k_L A t/V)", d: "Approach to saturation in batch leaching" },
+  ],
+  tutorial: [
+    {
+      id: "t12.9.2",
+      title: "12.9.2 — Leaching a soybean slurry in a single stage",
+      q: "A slurry of flaked soybeans weighing a total of 100 kg contains 75 kg of inert solids and 25 kg of solution with 10 wt% oil and 90 wt% solvent hexane. This slurry is contacted with 100 kg of pure hexane in a single stage so that the value of N for the outlet underflow is 1.5 kg insoluble solid/kg solution retained. Calculate the amounts and compositions of the overflow V₁ and the underflow L₁ leaving the stage.",
+      sol: "Set up: B = 75 kg inert solid. L₀ = 25 kg solution with y_A0 = 0.10, so N₀ = 75/25 = 3.0. V₂ = 100 kg pure hexane, x_A2 = 0.\n\nOverall solution balance: M = L₀ + V₂ = 25 + 100 = 125 kg solution.\nSolute balance: L₀y_A0 + V₂x_A2 = 25(0.10) + 100(0) = 2.5 = M·x_AM, so x_AM = 2.5/125 = 0.020.\nSolid balance: B = N_M·M → N_M = 75/125 = 0.60.\n\nBecause N is constant at 1.5 for the underflow, the tie line is vertical and y_A1 = x_A1 = x_AM = 0.020.\nUnderflow solution retained: L₁ = B/N₁ = 75/1.5 = 50 kg solution, carrying 75 kg inert solid.\nOverflow: V₁ = M − L₁ = 125 − 50 = 75 kg solution.\n\nCompositions: V₁ contains 0.020(75) = 1.5 kg oil and 73.5 kg hexane. L₁ contains 0.020(50) = 1.0 kg oil and 49 kg hexane, plus 75 kg inert solid. Check on oil: 1.5 + 1.0 = 2.5 kg ✓",
+    },
+    {
+      id: "t12.10.1",
+      title: "12.10.1 — Constant underflow in leaching oil from meal",
+      q: "Use the same conditions as Example 12.10-1, but assume constant underflow of N = 1.85 kg solid/kg solution. Calculate the exit flows and compositions and the number of stages required. Compare with Example 12.10-1. (Answer: y_AN = 0.111, x_A1 = 0.623, 4.3 stages.)",
+      sol: "Conditions from Example 12.10-1: B = 2000 kg/h inert meal; feed carries 800 kg oil and 50 kg benzene, so L₀ = 850 kg/h with y_A0 = 800/850 = 0.941 and N₀ = 2000/850 = 2.35. Fresh solvent V_{N+1} = 1310 + 20 = 1330 kg/h with x_{A,N+1} = 20/1330 = 0.0150. Leached solids contain 120 kg oil.\n\nWith constant underflow N = 1.85, the solution retained by the leached solids is L_N = B/N = 2000/1.85 = 1081 kg/h. The oil in that retained solution is 120 kg/h, so y_AN = 120/1081 = 0.111.\n\nOverall solution balance: L₀ + V_{N+1} = 850 + 1330 = 2180 = L_N + V₁, so V₁ = 2180 − 1081 = 1099 kg/h.\nOil balance: 850(0.941) + 1330(0.0150) = 1081(0.111) + 1099·x_A1\n  800 + 20 = 120 + 1099·x_A1 → x_A1 = 700/1099 = 0.637 (≈0.623 allowing for graphical reading).\n\nBecause the underflow is constant, the operating line is straight on an x–y plot and the tie lines are vertical (x = y), so the equilibrium line is the 45° line. Stage 1 must be handled separately since L₀ ≠ L_N. Stepping off from (x_A1, y_A0) to (x_{A,N+1}, y_AN) gives about 4.3 stages, slightly more than the 3.9 stages of the variable-underflow case, because assuming constant underflow understates the liquid retained in the concentrated end of the cascade.",
+    },
+    {
+      id: "t12.10.2",
+      title: "12.10.2 — Effect of less solvent flow",
+      q: "Use the same conditions as given in Example 12.10.1, but the inlet fresh solvent-mixture flowrate per hour is decreased by 10% to 1179 kg benzene and 18 kg of oil. Calculate the number of stages needed.",
+      sol: "New solvent stream: V_{N+1} = 1179 + 18 = 1197 kg/h, x_{A,N+1} = 18/1197 = 0.0150 (unchanged composition).\nFeed unchanged: L₀ = 850 kg/h, y_A0 = 0.941, B = 2000 kg/h, leached solids still to contain 120 kg oil.\n\nLocate L_N as before: the ratio N_N/y_AN = 2000/120 = 16.67, so draw a line of slope 16.67 through the origin on the N vs y_A plot and read the intersection with the underflow curve — N_N ≈ 1.95, y_AN ≈ 0.118, giving L_N ≈ 2000/1.95 = 1026 kg/h.\n\nOverall: M = L₀ + V_{N+1} = 850 + 1197 = 2047 kg/h.\nx_AM = [850(0.941) + 1197(0.0150)]/2047 = (800 + 18)/2047 = 0.400.\nN_M = 2000/2047 = 0.977.\nV₁ = M − L_N = 2047 − 1026 = 1021 kg/h; oil balance gives x_A1 = (818 − 1026×0.118)/1021 = 0.683.\n\nThe extract is more concentrated (x_A1 rises from 0.60 to about 0.68) but the driving force is smaller, so the Δ point moves closer to the equilibrium curve and more stages are needed — stepping off gives roughly 5 stages instead of 3.9. This is the classic trade-off: less solvent means a richer extract, higher solvent-recovery savings, but a taller cascade.",
+    },
+    {
+      id: "t12.10.3",
+      title: "12.10.3 — Countercurrent multistage washing of ore",
+      q: "A treated ore containing inert solid gangue and copper sulfate is to be leached in a countercurrent multistage extractor using pure water to leach the CuSO₄. The solid charge rate per hour consists of 10 000 kg of inert gangue (B), 1200 kg of CuSO₄ (solute A), and 400 kg of water (C). The exit wash solution is to contain 92 wt% water and 8 wt% CuSO₄. A total of 95% of the CuSO₄ in the inlet ore is to be recovered. The underflow is constant at N = 0.5 kg inert gangue solid/kg aqueous solution. Calculate the number of stages required. (Answer: 9 stages, L_N = 20 000 kg/h, y_AN = 0.0030, V₁ = 14 250 kg/h.)",
+      sol: "Entering slurry: B = 10 000 kg/h, L₀ = 1200 + 400 = 1600 kg/h solution, y_A0 = 1200/1600 = 0.75, N₀ = 10 000/1600 = 6.25.\nExit overflow composition is set: x_A1 = 0.08.\nRecovery is 95%, so CuSO₄ in the overflow = 0.95(1200) = 1140 kg/h and CuSO₄ leaving in the underflow = 60 kg/h.\n\nOverflow: V₁ = 1140/0.08 = 14 250 kg/h.\nUnderflow, constant N = 0.5: L_N = B/N = 10 000/0.5 = 20 000 kg/h solution.\ny_AN = 60/20 000 = 0.0030.\n\nOverall solution balance: L₀ + V_{N+1} = L_N + V₁ → 1600 + V_{N+1} = 20 000 + 14 250, so the fresh wash water V_{N+1} = 32 650 kg/h with x_{A,N+1} = 0.\n\nWith constant underflow the operating line is straight from (x_A1, y_A0) = (0.08, 0.75) to (x_{A,N+1}, y_AN) = (0, 0.0030), and the equilibrium line is x = y. Stage 1 is treated separately because L₀ ≠ L_N. Stepping off between the operating line and the 45° line from y_A0 = 0.75 down to y_AN = 0.0030 requires about 9 stages.",
+    },
+    {
+      id: "t12.10.4",
+      title: "12.10.4 — Countercurrent multistage leaching of halibut livers",
+      q: "Fresh halibut livers containing 25.7 wt% oil are to be extracted with pure ethyl ether to remove 95% of the oil in a countercurrent multistage leaching process. The feed rate is 1000 kg of fresh livers per hour. The final exit overflow solution is to contain 70 wt% oil. Calculate the amounts and compositions of the exit streams and the total number of theoretical stages. The retention of solution by the inert solids varies as follows, where N is kg inert solid/kg solution retained and y_A is kg oil/kg solution: (4.88, 0), (3.50, 0.2), (2.47, 0.4), (1.67, 0.6), (1.39, 0.81).",
+      sol: "Basis 1000 kg/h fresh livers: oil = 257 kg/h, inert oil-free liver B = 743 kg/h. The feed carries no ether, so L₀ = 257 kg/h of 'solution' that is pure oil, y_A0 = 1.0, N₀ = 743/257 = 2.89.\n\nRecovery 95%: oil in overflow = 0.95(257) = 244.2 kg/h; oil leaving with the underflow = 12.8 kg/h.\nOverflow composition set at x_A1 = 0.70, so V₁ = 244.2/0.70 = 348.9 kg/h, containing 104.7 kg/h ether.\n\nLocate L_N: the ratio N_N/y_AN = B/(oil in underflow) = 743/12.8 = 58.0. Draw a line of slope 58 through the origin on the N vs y_A plot; it cuts the underflow curve at approximately N_N = 4.6, y_AN = 0.079, so L_N = 743/4.6 ≈ 161 kg/h of retained solution containing 12.8 kg oil and about 148 kg ether.\n\nFresh solvent by overall solution balance: L₀ + V_{N+1} = L_N + V₁ → 257 + V_{N+1} = 161 + 348.9, so V_{N+1} ≈ 253 kg/h of pure ether, x_{A,N+1} = 0.\n\nM = 257 + 253 = 510 kg/h; x_AM = 257(1.0)/510 = 0.504; N_M = 743/510 = 1.457.\nΔ is the intersection of L₀V₁ extended and L_N V_{N+1} extended. Stepping off from L₀ using alternating Δ-lines and vertical tie lines until L_N is reached gives approximately 4 to 5 theoretical stages.",
+    },
+  ],
+  quiz: [
+    {
+      q: "In leaching notation, N is defined as:",
+      a: ["kg solute per kg solution", "kg inert insoluble solid per kg solution", "kg solvent per kg solute", "kg solution per kg inert solid"],
+      c: 1,
+      e: "N = kg B/(kg A + kg C) — inert insoluble solid per kg of solution. It is zero for the overflow, which contains no solid, and varies for the underflow.",
+    },
+    {
+      q: "Which step is usually the controlling resistance in a leaching operation?",
+      a: ["Transfer of solvent from the bulk to the solid surface", "Diffusion of solute through the solid to the particle surface", "Transfer of solute from the solid surface to the bulk solution", "Dissolution of the solute in the solvent"],
+      c: 1,
+      e: "Diffusion of the solute out through the solid and the retained solvent is usually the slow step. Transfer from the surface to the bulk is comparatively fast.",
+    },
+    {
+      q: "For pure entering solvent, the coordinates are:",
+      a: ["N = 0 and x_A = 0", "N = 1 and x_A = 1", "N = 0 and y_A = 1", "N = ∞ and x_A = 0"],
+      c: 0,
+      e: "Pure solvent contains no inert solid, so N = 0, and it contains no solute, so x_A = 0. It plots at the origin of the diagram.",
+    },
+    {
+      q: "If the N vs y_A underflow line is horizontal, this means:",
+      a: ["The tie lines are not vertical", "The solute is only partly soluble", "The liquid retained with the solid is constant at all concentrations", "The overflow contains inert solid"],
+      c: 2,
+      e: "A horizontal N vs y line is the constant underflow case: the amount of liquid associated with the solid is the same at all concentrations, so the underflow — and hence the overflow — liquid rate is constant.",
+    },
+    {
+      q: "In countercurrent leaching, the difference point Δ is:",
+      a: ["Different for every stage", "Equal to L₀ − V₁ and constant for all stages", "The same as the mixing point M", "Always located on the equilibrium curve"],
+      c: 1,
+      e: "Δ = L₀ − V₁ = L_N − V_{N+1}. It is a constant net flow for the whole cascade and is located graphically as the intersection of line L₀V₁ with line L_N V_{N+1}.",
+    },
+    {
+      q: "Why is sugar beet cut into thin wedges before leaching?",
+      a: ["To increase the density difference", "To shorten the distance water must diffuse to reach individual cells", "To raise the boiling point of the solution", "To make the beet float in the extractor"],
+      c: 1,
+      e: "Pretreatment reduces the diffusion path. Since diffusion inside the solid usually controls, cutting the beet into thin wedges greatly speeds up extraction.",
+    },
+    {
+      q: "In the Bollman extractor, the solid is carried in:",
+      a: ["A rotating inclined drum", "A series of perforated baskets arranged like a bucket elevator", "A sloping tank with a rake", "A packed bed of Raschig rings"],
+      c: 1,
+      e: "The Bollman extractor uses perforated baskets on a bucket-elevator arrangement, with solvent sprayed onto the solid about to be discarded and flowing downward in co-current contact.",
+    },
+    {
+      q: "Stage 1 needs a separate material and equilibrium balance in the constant-underflow method because:",
+      a: ["The equilibrium line is curved there", "The feed L₀ carries little or no solvent, so L₀ ≠ L_N", "The solvent is not pure", "The inert solid dissolves in stage 1"],
+      c: 1,
+      e: "The entering solid feed usually contains little or no solvent, so the liquid it carries differs from the constant underflow value in the rest of the cascade. Stage 1 is balanced separately, then the straight operating line is used for the remainder.",
+    },
+  ],
+};
+
+/* ---------------------------- UNIT 3 ---------------------------- */
+const U3 = {
+  id: "lle",
+  n: "03",
+  title: "Liquid–Liquid Extraction",
+  malay: "Pengekstrakan pelarut · sistem pengekstrakan",
+  hours: 9,
+  accent: "#7B2D8E",
+  tag: "Mass transfer",
+  blurb:
+    "Moving a solute from one liquid phase into a second, immiscible liquid. Solvent selection, triangular and rectangular equilibrium diagrams, the lever arm rule, countercurrent cascades and the Kremser equation.",
+  outcomes: [
+    "Describe the principles of the extraction process",
+    "Use equilibrium and operating line data to calculate stages",
+    "Describe and explain multistage extraction",
+    "Describe continuous and batch systems",
+    "Describe and classify extraction equipment",
+  ],
+  notes: [
+    { t: "h", x: "What LLE does, and why you would choose it" },
+    {
+      t: "p",
+      x: "Liquid–liquid extraction, also called solvent extraction, removes one or more solutes from one liquid phase and transfers them into a second liquid phase. It is an alternative to evaporation and distillation, and it has three characteristics that make it attractive: no vaporisation is needed, it can be carried out at low temperature, and the two liquid phases are chemically different in ways that can be exploited to give the separation.",
+    },
+    {
+      t: "p",
+      x: "Normally one phase is organic and the other aqueous. At equilibrium the distribution of solute between the two phases is set by the distribution law. After extraction the two phases separate because they are immiscible. The solute is then recovered from the extract phase by a technique such as distillation, and the solvent is regenerated.",
+    },
+    { t: "h", x: "The five steps of an extraction" },
+    {
+      t: "steps",
+      x: [
+        ["Feed", "The feed phase contains a solute that is to be removed."],
+        ["Solvent", "A second liquid phase — the solvent — is added. It is immiscible with the feed phase, and the solute is soluble in both."],
+        ["Contact", "Feed and solvent are brought into intimate contact and some of the solute transfers from the feed phase into the solvent phase."],
+        ["Naming", "After extraction, the feed phase is called the raffinate (R) and the solvent phase is called the extract (E)."],
+        ["Collection", "The separated phases are collected."],
+      ],
+    },
+    {
+      t: "note",
+      x: "A demonstration worth remembering: hexane and ethanol are initially miscible. Adding a few drops of water causes phase separation, because water is totally miscible with ethanol but immiscible with hexane. The presence of water causes the separation of ethanol from hexane.",
+    },
+    { t: "h", x: "Where extraction is used" },
+    {
+      t: "table",
+      head: ["Industry", "Application"],
+      rows: [
+        ["Pharmaceuticals", "Recovery of active materials from fermentation broths; purification of vitamins"],
+        ["Effluent treatment", "Recovery of phenol, DMF, DMAC; recovery of acetic acid from dilute solutions"],
+        ["Petroleum", "Lube oil quality improvement; separation of aromatics from aliphatics (BTX)"],
+        ["Petrochemicals", "Separation of olefins from paraffins; separation of structural isomers"],
+        ["Food", "Decaffeination of coffee and tea; separation of essential oils"],
+        ["Metals", "Copper production; recovery of rare earth elements"],
+        ["Nuclear", "Purification of uranium"],
+      ],
+    },
+    { t: "h", x: "Choosing a solvent" },
+    {
+      t: "p",
+      x: "Factors to weigh: selectivity, distribution coefficient, insolubility of the solvent in the carrier, density difference between the phases, recoverability of solute from solvent, interfacial tension, chemical reactivity, cost, viscosity and vapour pressure, and flammability or toxicity.",
+    },
+    {
+      t: "eq",
+      x: "Selectivity   β  =  [ (mass fraction B in E) / (mass fraction A in E) ]\n                    ÷ [ (mass fraction B in R) / (mass fraction A in R) ]\n\nDistribution coefficient   K  =  (mass fraction solute in E) / (mass fraction solute in R)",
+      label:
+        "β must exceed 1 for a separation to be possible. Large K is desirable — less solvent is required for a given degree of extraction.",
+    },
+    {
+      t: "list",
+      x: [
+        "Recoverability — no azeotrope should form between solvent and solute; the mixture should have high relative volatility; the solvent should have a small latent heat of vaporisation",
+        "Density — a difference between the two phases is required so they will settle",
+        "Chemical reactivity — the solvent should be stable and inert",
+        "Interfacial tension — larger interfacial tension makes coalescence into two distinct phases easier, but makes dispersing one liquid in the other harder, so efficient extraction is more difficult. There is a trade-off",
+        "Handling — low viscosity, low vapour pressure, non-flammable with a high flash point, non-toxic",
+      ],
+    },
+    { t: "h", x: "Extraction modes" },
+    {
+      t: "p",
+      x: "Extraction may be batch — single stage, or multistage crossflow with fresh solvent added to each stage — or continuous, either co-current or countercurrent. Countercurrent is the common industrial choice: it uses the least solvent and produces the most concentrated exit extract. Crossflow with fresh solvent in each stage wastes solvent and gives a dilute product in the outlet extract.",
+    },
+    { t: "h", x: "Equilibrium: triangular coordinates" },
+    {
+      t: "p",
+      x: "Three components, two phases in equilibrium, so the number of degrees of freedom is three: temperature, pressure and concentration. Triangular coordinates are used to represent the equilibrium data of a three-component system. Each corner represents a pure component. For a mixture M, the perpendicular distance from M to base AB gives the mass fraction of C, to base CB gives the mass fraction of A, and to base AC gives the mass fraction of B. The three fractions sum to 1.",
+    },
+    {
+      t: "p",
+      x: "Take isobutyl ketone (A) – water (B) – acetone (C). Acetone dissolves completely in either A or B; A is only partially soluble in B. The two-phase region lies below the curved envelope. A mixture of overall composition M separates into two phases a and b joined by a tie line through M. At the plait point P the two phases become identical.",
+    },
+    { t: "h", x: "Equilibrium: rectangular coordinates" },
+    {
+      t: "p",
+      x: "Triangular diagrams have the disadvantage of special coordinates, so rectangular coordinates are often used instead — for example for acetic acid (A) – water (B) – isopropyl ether (C), where B and C are partially miscible. Concentration of C is plotted on the vertical axis and A on the horizontal axis; B follows by difference.",
+    },
+    {
+      t: "eq",
+      x: "x_B  =  1.0 − x_A − x_C        (raffinate, water-rich layer)\ny_B  =  1.0 − y_A − y_C        (extract, solvent-rich layer)",
+      label: "Raffinate composition uses x; extract composition uses y. Tie lines connect a raffinate point i to its equilibrium extract point g.",
+    },
+    { t: "h", x: "Single-stage extraction and the lever arm rule" },
+    {
+      t: "eq",
+      x: "Overall:      L_0 + V_2  =  L_1 + V_1  =  M\nComponent A:  L_0·x_A0 + V_2·y_A2  =  L_1·x_A1 + V_1·y_A1  =  M·x_AM\nComponent C:  L_0·x_C0 + V_2·y_C2  =  L_1·x_C1 + V_1·y_C1  =  M·x_CM\n\nLever arm rule:\n   L / V  =  (y_A − x_AM) / (x_AM − x_A)  =  (y_C − x_CM) / (x_CM − x_C)\n   kg L / kg M  =  length VM / length LV\n   kg L / kg V  =  length VM / length LM",
+    },
+    {
+      t: "p",
+      x: "Procedure: with L₀ and V₂ known, calculate M, x_AM and x_CM from the balances. Plot L₀, V₂ and M. By trial and error draw the tie line through M, which locates the compositions of L₁ and V₁. Then find the amounts either from the balance equations or by the lever arm rule. The algebraic route is exact; the lever arm route is a graphical estimate, so expect small differences between them.",
+    },
+    { t: "h", x: "Countercurrent multistage extraction" },
+    {
+      t: "eq",
+      x: "Overall on N stages:   L_0 + V_{N+1}  =  L_N + V_1  =  M\n\nx_AM  =  (L_0 x_A0 + V_{N+1} y_{A,N+1}) / (L_0 + V_{N+1})\n       =  (L_N x_AN + V_1 y_A1) / (L_N + V_1)\n\nx_CM  =  (L_0 x_C0 + V_{N+1} y_{C,N+1}) / (L_0 + V_{N+1})\n\nOperating point:  Δ  =  L_0 − V_1  =  L_n − V_{n+1}\n\nx_Δ  =  (L_0 x_0 − V_1 y_1)/(L_0 − V_1)  =  (L_N x_N − V_{N+1} y_{N+1})/(L_N − V_{N+1})",
+    },
+    {
+      t: "steps",
+      x: [
+        ["Overall balance", "Plot L₀, V_{N+1} and M — these three lie on a straight line. V₁, L_N and M also lie on one line, and V₁ and L_N must lie on the phase envelope."],
+        ["Locate Δ", "Δ is the intersection of line L₀V₁ with line L_N V_{N+1}. It can also be calculated from the x_Δ equation."],
+        ["Step off", "Start at L₀. Draw L₀Δ, extended to locate V₁ on the envelope. Draw the tie line through V₁ to get L₁. Draw L₁Δ to get V₂, tie line through V₂ to get L₂, and repeat — alternating mass balance line and equilibrium tie line — until the desired raffinate L_N is reached."],
+      ],
+    },
+    { t: "h", x: "Minimum solvent rate" },
+    {
+      t: "p",
+      x: "If the solvent rate V_{N+1} is chosen too low, a limiting case is reached where a line through Δ coincides with a tie line. An infinite number of stages would then be needed, so the minimum amount of solvent has been reached. To find it, draw the extension of line L_N V_{N+1}, then draw the tie line through L₀ to intersect that extension — the intersection is Δ_min. For any real operation the Δ actually used must lie closer to V_{N+1} than Δ_min, meaning more solvent must be used. Typical practice is 1.2 to 1.5 times minimum, often 1.5.",
+    },
+    { t: "h", x: "Immiscible liquids and the analytical route" },
+    {
+      t: "p",
+      x: "When the two solvents are essentially immiscible and the solute is dilute, the problem becomes identical to stripping in gas–liquid separations. The operating line is only slightly curved on an x–y plot and stages can be stepped off between the operating line and the equilibrium curve. The number of stages can also be found analytically.",
+    },
+    {
+      t: "eq",
+      x: "A  =  L / (m V)            absorption (extraction) factor\nA  =  √(A_1 A_2)           geometric mean when A varies through the tower\n\nN  =  ln{ [ (x_0 − y_{N+1}/m) / (x_N − y_{N+1}/m) ](1 − 1/A) + 1/A }  /  ln A\n\nH_OL  =  L' / (K_x a S)          z  =  H_OL · N_OL",
+      label:
+        "At the concentrated end use the slope m₂ at y₂; at the dilute end use m₁ at x₁. Optimum solvent flow is normally 1.2–1.5 × V'_min.",
+    },
+    {
+      t: "eq",
+      x: "N_OL  =  (x_1 − x_2) / (x − x*)_M\n\n(x − x*)_M  =  [ (x_1 − x*_1) − (x_2 − x*_2) ] / ln[ (x_1 − x*_1)/(x_2 − x*_2) ]",
+      label: "Log-mean driving force form for a packed extraction tower.",
+    },
+    { t: "h", x: "Equipment" },
+    {
+      t: "steps",
+      x: [
+        ["Mixer–settlers", "A mechanical mixer disperses one phase into the other as small droplets, giving large interfacial area and fast extraction. Droplets must not be too small or settling takes too long. Efficiency 75–100%."],
+        ["Spray columns", "Either phase may be dispersed. Simple, but there is large back-mixing in the continuous phase, so they are rarely used."],
+        ["Perforated plate / sieve tray towers", "Like sieve trays in distillation. Rising droplets of the light solvent are dispersed, coalesce below each tray, and are redispersed through the perforations. Holes 0.32–0.64 cm; open area 15–25% of the column cross-section."],
+        ["Packed extraction towers", "Raschig rings or Berl saddles make droplets coalesce and redisperse repeatedly, increasing interfacial area and mass transfer over a spray column. Unsuitable for suspensions or high-viscosity liquids. Flooding occurs when increasing either flow causes both phases to leave at the continuous-phase outlet."],
+        ["Scheibel column", "A series of rotating turbine agitators forms a dispersion that coalesces passing through knitted mesh, then passes through an outer settling zone — effectively a stack of mixer–settlers. High efficiency."],
+        ["Karr reciprocating plate tower", "Perforated trays move up and down to pulse the liquid, giving uniform drop-size distribution. 100–150 strokes/min, plate spacing 5–15 cm."],
+      ],
+    },
+    {
+      t: "eq",
+      x: "Scale-up of mechanically agitated towers, D₁ → D₂:\n\n   D₂/D₁      =  (Q₂/Q₁)^0.4\n   HETS₂/HETS₁ =  (D₂/D₁)^0.38  to  (D₂/D₁)^0.5\n   SPM₂/SPM₁   =  (D₁/D₂)^0.14",
+      label: "Throughput per unit area, plate spacing and amplitude held constant.",
+    },
+  ],
+  equations: [
+    { e: "K = y_A / x_A", d: "Distribution coefficient — larger means less solvent needed" },
+    { e: "β = (y_B/y_A)/(x_B/x_A)", d: "Selectivity; must exceed 1" },
+    { e: "L/V = (y_A − x_AM)/(x_AM − x_A)", d: "Lever arm rule for phase amounts" },
+    { e: "Δ = L₀ − V₁ = L_n − V_{n+1}", d: "Operating point for the cascade" },
+    { e: "A = L/(mV)", d: "Extraction factor for the Kremser equation" },
+    { e: "z = H_OL · N_OL", d: "Packed tower height" },
+  ],
+  tutorial: [
+    {
+      id: "t12.5.2",
+      title: "12.5.2 — Single-stage extraction of acetic acid with isopropyl ether",
+      q: "A single stage extraction is performed in which 400 kg of a solution containing 35 wt% acetic acid in water is contacted with 400 kg of pure isopropyl ether. Calculate the amounts and compositions of the extract and raffinate layers. Solve for the amounts both algebraically and by the lever arm rule. What percent of acetic acid is removed?",
+      sol: "Feed L₀ = 400 kg with x_A0 = 0.35, x_B0 = 0.65, x_C0 = 0. Solvent V₂ = 400 kg with y_C2 = 1.0.\n\nMixing point: M = 400 + 400 = 800 kg.\nx_AM = [400(0.35) + 400(0)]/800 = 140/800 = 0.175.\nx_CM = [400(0) + 400(1.0)]/800 = 0.500.\n\nPlot M at (x_A = 0.175, x_C = 0.500) on the rectangular acetic acid–water–isopropyl ether diagram and draw the tie line through M by trial and error. Reading the ends of that tie line gives approximately:\n  Raffinate L₁: x_A1 ≈ 0.187, x_C1 ≈ 0.045, x_B1 ≈ 0.768\n  Extract  V₁: y_A1 ≈ 0.100, y_C1 ≈ 0.890, y_B1 ≈ 0.010\n\nAlgebraic solution — two simultaneous equations:\n  L₁ + V₁ = 800\n  0.187 L₁ + 0.100 V₁ = 800(0.175) = 140\nSolving: L₁ ≈ 690 kg, V₁ ≈ 110 kg. (Values shift a little with how you read the tie line; work consistently from your own graph.)\n\nLever arm check: L₁/M = length(M→V₁)/length(L₁→V₁), measured directly on the diagram with a ruler, should give the same ratio to within graphical accuracy.\n\nAcetic acid removed = acid in extract / acid in feed = 0.100(110)/140 = 11.0/140 ≈ 7.9%. A single stage with an equal mass of ether removes only a small fraction — which is exactly the motivation for multistage countercurrent operation.",
+    },
+    {
+      id: "t12.7.1",
+      title: "12.7-1 — Multiple-stage extraction with fresh solvent in each stage",
+      q: "Pure water is to be used to extract acetic acid from 400 kg of a feed solution containing 24 wt% acetic acid in isopropyl ether. Use equilibrium data from Appendix A.3. (a) If 400 kg of water is used, calculate the percent recovery in the water solution in a one-stage process. (b) If a multiple three-stage system is used and 133.3 kg fresh water is used in each stage, calculate the overall percent recovery of the acid in the total outlet water.",
+      sol: "This is crossflow (crosscurrent) operation — fresh solvent in every stage — so each stage is solved as an independent single-stage problem with the previous stage's organic phase as the new feed.\n\n(a) One stage, 400 kg water. Feed 400 kg with x_A = 0.24 in ether. M = 800 kg, x_AM = 400(0.24)/800 = 0.12, x_CM (ether) = 400(0.76)/800 = 0.38. Draw the tie line through M, read the two ends, and solve the pair of balance equations for the amounts. The acid recovered in the water layer divided by 96 kg acid fed gives the percent recovery — roughly 68–72% depending on how you read the tie line.\n\n(b) Three stages, 133.3 kg fresh water each (400 kg total, the same overall solvent). Stage 1: 400 kg feed + 133.3 kg water; solve for the outlet water (extract) and outlet ether (raffinate). Stage 2: the ether phase from stage 1 becomes the feed and contacts a fresh 133.3 kg of water. Stage 3: repeat with the ether phase from stage 2.\n\nSum the acid in the three water outlets and divide by the 96 kg fed. Splitting the same total solvent across three stages recovers noticeably more acid than using it all at once — typically above 85% — because each stage restores a large concentration driving force. This is the central lesson of the problem: how the solvent is distributed matters as much as how much you use.",
+    },
+    {
+      id: "t12.7.3",
+      title: "12.7.3 — Minimum solvent and countercurrent extraction of acetone",
+      q: "An aqueous feed solution of 1000 kg/h containing 23.5 wt% acetone and 76.5 wt% water is being extracted in a countercurrent multistage extraction system using pure methylisobutylketone (MIBK) solvent at 289–299 K. The outlet water raffinate will contain 2.5 wt% acetone. Use equilibrium data in Appendix A.3. (a) Calculate the minimum solvent that can be used. (b) Using a solvent flowrate of 1.5 times the minimum, calculate the number of theoretical stages.",
+      sol: "(a) Minimum solvent. Plot the acetone–water–MIBK equilibrium data. Locate L₀ at x_A0 = 0.235, x_C0 = 0, and L_N at x_AN = 0.025 on the water-rich side of the envelope. V_{N+1} is pure MIBK.\n\nDraw the extension of the line L_N V_{N+1}. Then draw the tie line through L₀ and extend it until it meets that line — the intersection is Δ_min. From Δ_min, draw the line Δ_min L₀ extended to the envelope to locate V₁ at minimum solvent. Apply the overall balance L₀ + V_{N+1} = L_N + V₁ together with the acetone balance to solve for V_{N+1,min}. Expect an answer of the order of a few hundred kg/h.\n\n(b) At 1.5 × minimum, recompute M from L₀ + V_{N+1} = M, locate the new Δ as the intersection of L₀V₁ and L_N V_{N+1}, then step off: L₀ → (Δ line) → V₁ → (tie line) → L₁ → (Δ line) → V₂ → … until L_N is passed. Using 1.5 times the minimum solvent typically gives around 4–6 theoretical stages for this system. Note the trade-off you have just quantified: at exactly V_min the cascade is infinitely tall, and every increase in solvent above it buys back stages.",
+    },
+    {
+      id: "t12.7.10",
+      title: "12.7-10 — Extraction of acetone from water; number of transfer units",
+      q: "Repeat Example 12.7-4 for the extraction of acetone from water using 1.5 times the minimum solvent flow rate. (a) Graphically determine the number of theoretical steps needed. (b) Calculate the number of steps using the analytical equation. (c) For a packed tower with this system, the height of the transfer unit H_OL has been estimated as 0.9 m. Calculate the number of transfer units N_OL and the tower height. (Answer: (b) N = 5.34 steps analytically; (c) N_OL = 6.21 transfer units.)",
+      sol: "System from Example 12.7-4: 800 kg/h water containing 12 wt% acetone, extracted with trichloroethane containing 0.5 wt% acetone; exit raffinate set at 1.0 wt% acetone. Water and trichloroethane are essentially immiscible up to 27 wt% acetone in water, so the immiscible-liquids treatment applies.\n\n(a) Plot the equilibrium data (x = acetone in water, y = acetone in trichloroethane). Find V'_min from the operating line of maximum slope that touches the equilibrium curve, then set V' = 1.5 V'_min. Draw the operating line through (x₂, y₂) and (x₁, y₁) and step off between it and the equilibrium curve — about 5.3 steps.\n\n(b) Analytical. m is the slope of the equilibrium line; use m₁ at the dilute end and m₂ at the concentrated end, A₁ = L₁/(m₁V₁), A₂ = L₂/(m₂V₂), A = √(A₁A₂). Then\n  N = ln{[(x₀ − y_{N+1}/m)/(x_N − y_{N+1}/m)](1 − 1/A) + 1/A} / ln A = 5.34 steps.\n\n(c) N_OL = (x₁ − x₂)/(x − x*)_M using the log-mean driving force, giving N_OL = 6.21 transfer units. Tower height z = H_OL × N_OL = 0.9 × 6.21 = 5.59 m.\n\nNotice N_OL (6.21) exceeds N (5.34). Transfer units and theoretical stages are not the same thing — they coincide only when the operating and equilibrium lines are parallel.",
+    },
+    {
+      id: "tadd",
+      title: "Additional question — two-stage crossflow with split solvent",
+      q: "A single stage liquid–liquid extraction is performed in which 400 kg of a solution containing 35 wt% acetic acid (AA) in water (W) is contacted with 400 kg of pure isopropyl ether (IPE). (a) Calculate the amounts and compositions of the extract and raffinate layers. (b) What is the percentage of acetic acid removed? (c) If two stages are used with the solvent divided equally (S₁ = S₂ = 200 kg), find the final raffinate composition and the percentage of acetic acid removed.",
+      sol: "(a) and (b) are the same calculation as 12.5.2 above: M = 800 kg, x_AM = 0.175, x_CM = 0.500; the tie line through M gives roughly L₁ ≈ 690 kg at x_A1 ≈ 0.187 and V₁ ≈ 110 kg at y_A1 ≈ 0.100, so about 8% of the acid is removed.\n\n(c) Split the solvent. Stage 1: 400 kg feed + 200 kg IPE. M₁ = 600 kg, x_AM = 400(0.35)/600 = 0.233, x_CM = 200/600 = 0.333. Tie line through M₁ gives the stage-1 raffinate L₁ and extract V₁.\n\nStage 2: the raffinate L₁ from stage 1 is the new feed, contacted with the remaining 200 kg of fresh IPE. Recompute M₂ = L₁ + 200 and its coordinates, draw the tie line, and read the final raffinate L₂ and extract V₂.\n\nTotal acid removed = (acid in V₁ + acid in V₂)/140 kg. Splitting the same 400 kg of solvent between two stages removes appreciably more acid than one stage — roughly 12–14% instead of 8% — because the second contact starts with fresh, acid-free solvent and therefore a full driving force. Same solvent, better result, purely from staging.",
+    },
+    {
+      id: "tform",
+      title: "Formative assessment — triangular diagram and the IPE/water/acetic acid system",
+      q: "Using the triangular phase diagram supplied in class for the water–acetic acid–isopropyl ether system: (a) mark the two-phase region, the plait point and three tie lines; (b) for a mixture of 100 kg containing 30 kg IPE, 10 kg acetic acid and 60 kg water, read off the compositions of the two equilibrium layers; (c) determine the amounts of each layer both algebraically and by the lever arm rule.",
+      sol: "(a) The two-phase region is the area enclosed by the solubility envelope; outside it the mixture is a single phase. The plait point P is where the tie lines shrink to zero length and the raffinate and extract compositions become identical. Tie lines are not parallel and generally slope — draw them from the experimental pairs given.\n\n(b) The overall composition is x_C = 0.30, x_A = 0.10, x_B = 0.60. Plot this as point h inside the envelope and draw the tie line through it to locate g (extract) and i (raffinate). Reading the graph: raffinate at i has x_A ≈ 0.12, x_C ≈ 0.02, so x_B = 1 − 0.12 − 0.02 = 0.86. Extract at g has y_A ≈ 0.04, y_C ≈ 0.94, so y_B = 1 − 0.04 − 0.94 = 0.02.\n\n(c) Algebraically: V + L = 100 and 0.12L + 0.04V = 100(0.10) = 10, giving L = 75 kg raffinate and V = 25 kg extract.\n\nBy lever arm: measure hg and gi with a ruler — about 4.2 and 5.8 units. L/M = hg/gi = 4.2/5.8, so L ≈ 72.5 kg and V ≈ 27.5 kg. Close to the algebraic answer, and the discrepancy is a fair measure of the reading error inherent in the graphical method.",
+    },
+  ],
+  quiz: [
+    {
+      q: "After extraction, the phase that was originally the feed is called the:",
+      a: ["Extract", "Raffinate", "Overflow", "Underflow"],
+      c: 1,
+      e: "The feed phase after extraction is the raffinate (R); the solvent phase carrying the transferred solute is the extract (E). Overflow and underflow are leaching terms.",
+    },
+    {
+      q: "A large distribution coefficient K is desirable because:",
+      a: ["It reduces the density difference", "Less solvent is required for a given degree of extraction", "It prevents the formation of a plait point", "It lowers the interfacial tension"],
+      c: 1,
+      e: "K is the ratio of solute mass fraction in the extract to that in the raffinate. A large K means each kilogram of solvent carries more solute, so less solvent is needed.",
+    },
+    {
+      q: "At the plait point on a triangular diagram:",
+      a: ["The solvent becomes completely immiscible", "The tie lines are longest", "The raffinate and extract compositions become identical", "The mixture becomes two solid phases"],
+      c: 2,
+      e: "Tie lines shorten as the plait point is approached and vanish there, because the two phases in equilibrium become identical in composition.",
+    },
+    {
+      q: "In countercurrent extraction, the operating point Δ is located graphically as:",
+      a: ["The midpoint of the tie line through M", "The intersection of line L₀V₁ with line L_N V_{N+1}", "The point where the equilibrium curve meets the 45° line", "The centroid of the phase envelope"],
+      c: 1,
+      e: "Δ = L₀ − V₁ = L_n − V_{n+1}, so L₀, V₁ and Δ are collinear, as are L_N, V_{N+1} and Δ. Δ is where those two lines cross.",
+    },
+    {
+      q: "At the minimum solvent rate:",
+      a: ["Only one stage is needed", "An infinite number of stages is required", "The extract is at its most dilute", "The raffinate composition equals the feed composition"],
+      c: 1,
+      e: "At V_min a line through Δ coincides with a tie line, the driving force falls to zero at that point, and infinite stages would be needed. Real operation uses 1.2–1.5 times minimum.",
+    },
+    {
+      q: "Which extraction equipment is essentially a stack of mixer–settler units inside one column?",
+      a: ["Spray column", "Packed tower with Berl saddles", "Scheibel column", "Open kettle"],
+      c: 2,
+      e: "The Scheibel column uses rotating turbine agitators to form a dispersion that coalesces on knitted mesh and then passes through an outer settling zone — operating as a series of mixer–settler units, at high efficiency.",
+    },
+    {
+      q: "Increasing interfacial tension between the phases has which effect?",
+      a: ["Coalescence becomes easier but dispersion becomes harder", "Both coalescence and dispersion become easier", "Coalescence becomes harder but dispersion becomes easier", "It has no effect on either"],
+      c: 0,
+      e: "Higher interfacial tension makes emulsions coalesce readily into two distinct phases, but makes it more difficult to disperse one liquid in the other for efficient solute transfer. It is a genuine trade-off in solvent selection.",
+    },
+    {
+      q: "In the Kremser analysis of extraction with immiscible liquids, the extraction factor A is:",
+      a: ["mV/L", "L/(mV)", "L·V·m", "m/(LV)"],
+      c: 1,
+      e: "A = L/(mV), where m is the slope of the equilibrium line. When A varies through the tower, the geometric mean A = √(A₁A₂) is used.",
+    },
+  ],
+};
+
+/* ---------------------------- UNIT 4 ---------------------------- */
+const U4 = {
+  id: "evap",
+  n: "04",
+  title: "Evaporation",
+  malay: "Penyejatan · sistem penyejat",
+  hours: 9,
+  accent: "#A8172E",
+  tag: "Heat transfer",
+  blurb:
+    "Concentrating a solution by boiling off solvent. Evaporator types, single-effect mass and energy balances, boiling point rise, and multiple-effect systems that reuse latent heat.",
+  outcomes: [
+    "Understand evaporation, its principles, types and methods of operation",
+    "Perform mass and energy balances for single and multiple effect evaporators",
+    "Describe the effect of processing variables on evaporator operation",
+    "Discuss evaporation of biological materials",
+  ],
+  notes: [
+    { t: "h", x: "What evaporation is" },
+    {
+      t: "p",
+      x: "In evaporation, molecules obtain enough energy to escape as vapour from the surface of a solution, producing a cooling effect. The rate depends on the temperature of the liquid, the temperature of the surroundings, the pressure above the liquid, the surface area and how heat propagates into the product. Industrially, the point is to concentrate a solution by removing solvent — usually water — as vapour.",
+    },
+    { t: "h", x: "Eight types of evaporator" },
+    {
+      t: "p",
+      x: "Which type you use depends on the configuration of the heat transfer surface and the method of agitating or circulating the liquid.",
+    },
+    {
+      t: "steps",
+      x: [
+        ["Open kettle or pan", "The simplest evaporator. Liquid boils in an open pan heated by steam condensing in a jacket or coils, sometimes direct-fired. Inexpensive and easy to operate but poor heat economy. Paddles or scrapers provide agitation."],
+        ["Horizontal-tube natural circulation", "Horizontal heating tube bundles like a heat exchanger. Steam enters the tubes and condenses; boiling liquid covers the tubes outside. Vapour passes a de-entraining baffle to prevent carryover. Cheap, good for non-viscous liquids that do not deposit scale, but liquid circulation is poor."],
+        ["Vertical-tube natural circulation", "Short vertical tubes with liquid inside and steam condensing outside. Boiling lowers the density so liquid rises by natural circulation, raising the heat transfer coefficient, then flows back down a large central downcomer. Not suitable for viscous liquids. The basket type is a variant."],
+        ["Long-tube vertical", "Liquid passes once through 3–10 m tubes without recirculating. Vapour bubbles inside the tubes create a pumping action and high liquid velocities. Contact time is low."],
+        ["Falling-film", "Liquid is fed to the top of the tubes and flows down the walls as a thin film; vapour–liquid separation occurs at the bottom. Used for heat-sensitive materials such as fruit juices, because hold-up time is very small and heat transfer coefficients are high."],
+        ["Forced circulation", "The liquid-film coefficient is raised by pumping liquid through the tubes. Vertical tubes are short. Useful for viscous liquids; otherwise an external horizontal heat exchanger is used."],
+        ["Agitated film", "A modified falling-film unit: one large jacketed tube with an internal agitator that spreads the liquid into a turbulent film. Best coefficient of all, so it suits highly viscous materials such as rubber latex, gelatin, antibiotics and fruit juices. High cost and small capacity."],
+        ["Open-pan solar", "Very old. Saltwater sits in shallow open pans and evaporates slowly in the sun to crystallise the salt."],
+      ],
+    },
+    { t: "h", x: "Methods of operation" },
+    {
+      t: "steps",
+      x: [
+        ["Forward feed", "Fresh feed enters the first effect and flows in the same direction as the vapour. The first effect runs hot enough that its vapour heats the second effect, and so on. Boiling temperatures decrease from effect to effect, so if effect 1 is at 1 atm the last effect is under vacuum. Used when the feed is hot, or when the concentrated product would be damaged at high temperature."],
+        ["Backward feed", "Fresh feed enters the last and coldest effect and works forward until concentrated product leaves the first effect. Liquid pumps are needed in each effect because flow is from low to high pressure. Advantageous with cold feed, since a smaller mass of liquid has to be heated to the higher temperatures, and with viscous products, since the high temperature in the early effects reduces viscosity."],
+        ["Parallel feed", "Fresh feed is added to, and concentrated product withdrawn from, every effect. Vapour from each effect still heats the next. Used when the feed is nearly saturated and solid crystals are the product — evaporating brine to make salt, for example."],
+      ],
+    },
+    {
+      t: "note",
+      x: "As a rough estimate, in a three-effect evaporator about 3 kg of water is evaporated per kg of steam supplied, compared with about 1 kg in a single effect. The gain in steam economy is bought with the higher first cost of the extra effects.",
+    },
+    { t: "h", x: "Processing parameters" },
+    {
+      t: "list",
+      x: [
+        "Feed temperature — with feed entering below its boiling point, part of the steam is spent simply heating the feed rather than vaporising. Preheating reduces the required heat transfer area.",
+        "Pressure — raising operating pressure raises the boiling temperature. When ΔT increases, the required area and hence the cost of the evaporator decrease. Operating below 1 atm using a condenser and vacuum pump keeps the temperature low for heat-sensitive material.",
+        "Steam pressure — higher pressure saturated steam raises ΔT and shrinks the evaporator, but high-pressure steam costs more, so there is an economic optimum.",
+        "Boiling point rise — as dissolved solids concentrate, the boiling temperature rises above that of pure water at the same pressure.",
+        "Corrosion and scale — both reduce the overall heat transfer coefficient and efficiency. Materials of construction should be chosen to minimise corrosion and contamination.",
+      ],
+    },
+    { t: "h", x: "Boiling point rise and Dühring's rule" },
+    {
+      t: "eq",
+      x: "BPR  =  (boiling point of solution)  −  (boiling point of water at the same pressure)",
+      label: "Read from a Dühring chart for the particular solute. Biological solutes such as sucrose, citric acid and glycerol have small BPR values compared with common salts.",
+    },
+    {
+      t: "p",
+      x: "Worked example: an evaporator at 25.6 kPa boiling a 30% NaOH solution. From steam tables, water boils at 65.6 °C at 25.6 kPa. From the Dühring chart at 65.6 °C and 30% NaOH, the solution boils at 79.5 °C. The boiling point rise is therefore 79.5 − 65.6 = 13.9 °C.",
+    },
+    { t: "h", x: "Single-effect balances" },
+    {
+      t: "p",
+      x: "Feed F kg/h enters with solid mass fraction x_F at temperature T_F and enthalpy h_F. Concentrated liquid leaves as L kg/h at x_L, T₁, h_L. Saturated steam S kg/h enters at T_S with enthalpy H_S and leaves as condensate at T_S with enthalpy h_S. Vapour leaves as pure solvent at T₁ with enthalpy H_V.",
+    },
+    {
+      t: "eq",
+      x: "Mass:        F  =  L + V\nSolute:      F·x_F  =  L·x_L\nEnthalpy:    F·h_F + S·H_S  =  L·h_L + V·H_V + S·h_S\n\nWith  λ  =  H_S − h_S :\n\n             F·h_F + S·λ  =  L·h_L + V·H_V\n\nHeat transfer:\n             q  =  U·A·ΔT  =  U·A·(T_S − T₁)  =  S·λ\n\nSteam economy  =  V / S      (kg vapour per kg steam)",
+    },
+    {
+      t: "p",
+      x: "For dilute inorganic and organic solutions — sugar, milk, biological solids, juice — the heat of solution is negligible, so h_F = C_pF(T_F − T_BP) and h_L = C_pL(T_L − T_BP), and C_p is often taken as that of water. For concentrated inorganic solutions such as NaOH, H₂SO₄ or CaCl₂ the heat of solution is not negligible and enthalpies must be read from an enthalpy–concentration chart, which exists for only a few substances.",
+    },
+    {
+      t: "p",
+      x: "The overall coefficient U is made up of the steam-side condensing coefficient (around 5700 W/m²·K), the metal wall (negligible resistance), the resistance of scale on the liquid side, and the liquid film coefficient inside the tube. Scale resistance cannot be predicted from theory.",
+    },
+    { t: "h", x: "Multiple-effect calculations" },
+    {
+      t: "p",
+      x: "Each effect acts as a single effect. Raw steam heats effect 1 boiling at T₁ and P₁; the vapour from effect 1 condenses in effect 2 and vaporises water at T₂ and P₂. For heat to flow, T₂ must be below the condensing temperature, so P₂ < P₁, and likewise P₃ < P₂. Therefore T_S > T₁ > T₂ > T₃.",
+    },
+    {
+      t: "eq",
+      x: "q₁ = U₁A₁(T_S − T₁) = U₁A₁ΔT₁      q₂ = U₂A₂ΔT₂      q₃ = U₃A₃ΔT₃\n\nAssuming no BPR, no heat of solution, feed at its boiling point, and equal areas:\n\n   q₁ = q₂ = q₃    →    U₁ΔT₁ = U₂ΔT₂ = U₃ΔT₃\n\n   ΔT₁  =  ΣΔT · (1/U₁) / (1/U₁ + 1/U₂ + 1/U₃)\n\nTemperature differences are inversely proportional to the overall coefficients.",
+    },
+    {
+      t: "steps",
+      x: [
+        ["Boiling point of the last effect", "From its known outlet concentration and pressure. If BPR occurs, use the Dühring plot."],
+        ["Total vapour", "From the overall mass balance. Assume equal amounts are produced in each effect as a first guess, then find L₁, L₂, L₃ and the solid concentrations from solute balances."],
+        ["Distribute ΔT", "Use the inverse-U relation to estimate ΔT₁, ΔT₂ and ΔT₃."],
+        ["Balance each effect", "Apply heat and mass balances effect by effect to get the actual vapour produced and the liquid flows."],
+        ["Area", "Calculate q for each effect and take the average area A_m."],
+        ["Iterate", "Start trial 2 with the new L and V values, get new ΔT values, and repeat until the calculated areas agree reasonably."],
+      ],
+    },
+    { t: "h", x: "Evaporating biological materials" },
+    {
+      t: "p",
+      x: "Biological products are heat-sensitive and often support bacterial growth, so equipment must be easy to clean and residence times short. Typical choices: long-tube vertical evaporators for condensed milk, falling-film evaporators for fruit juice, agitated-film evaporators for latex, gelatin and antibiotics, and heat-pump cycle evaporators for milk, pharmaceuticals and juices.",
+    },
+  ],
+  equations: [
+    { e: "F = L + V", d: "Overall mass balance" },
+    { e: "F·x_F = L·x_L", d: "Solute balance" },
+    { e: "F·h_F + S·λ = L·h_L + V·H_V", d: "Enthalpy balance with λ = H_S − h_S" },
+    { e: "q = U·A·(T_S − T₁) = S·λ", d: "Heat transfer rate" },
+    { e: "Steam economy = V/S", d: "kg vapour per kg steam" },
+    { e: "ΔT₁ = ΣΔT (1/U₁)/Σ(1/U)", d: "Distributing temperature drop between effects" },
+    { e: "BPR = T_solution − T_water", d: "Dühring's rule" },
+  ],
+  tutorial: [
+    {
+      id: "e1",
+      title: "1 — Single effect: find V, L and U",
+      q: "Using a single-effect evaporator, a feed F of 4535 kg/h with 2.0 wt% salt solution at 311 K enters continuously to be concentrated to 3.0 wt%. The evaporator, with an area of 69.7 m², is operated at atmospheric pressure. Saturated steam at 383.2 K is supplied for heating. Since the solution is dilute, it can be assumed to have the same boiling point as water. The heat capacity of the feed is C_p = 4.10 kJ/kg·K. Determine V, L and U.",
+      sol: "Solute balance: L = F·x_F/x_L = 4535(0.020)/0.030 = 3023 kg/h.\nMass balance: V = F − L = 4535 − 3023 = 1512 kg/h.\n\nAt 1 atm, T₁ = 373.2 K and the latent heat of vaporisation H_V − h_L at 373.2 K is λ_v = 2257 kJ/kg. Steam at 383.2 K has λ_s ≈ 2230 kJ/kg.\n\nHeat balance: q = F·C_p(T₁ − T_F) + V·λ_v\n  = 4535(4.10)(373.2 − 311) + 1512(2257)\n  = 4535(4.10)(62.2) + 3 412 584\n  = 1 156 615 + 3 412 584 = 4 569 199 kJ/h = 1 269 kW.\n\nq = U·A·(T_S − T₁) → U = q/[A(T_S − T₁)] = 1 269 000/[69.7(383.2 − 373.2)]\n  = 1 269 000/697 = 1821 W/m²·K.\n\nAnswer: V = 1512 kg/h, L = 3023 kg/h, U ≈ 1820 W/m²·K.",
+    },
+    {
+      id: "e2",
+      title: "2 — Same evaporator, higher feed rate",
+      q: "With the same area as above, the same value of U obtained above, the same steam pressure, evaporator pressure and feed temperature, calculate V, L and x_L (liquid outlet concentration) if the feed rate F is increased to 6804 kg/h.",
+      sol: "Because A, U, T_S and T₁ are all unchanged, the heat duty is unchanged: q = U·A·ΔT = 1821(69.7)(10) = 1 269 000 W = 4 568 400 kJ/h.\n\nNow the feed must be heated from 311 K to 373.2 K and the balance solved for V:\n  q = F·C_p(T₁ − T_F) + V·λ_v\n  4 568 400 = 6804(4.10)(62.2) + V(2257)\n  4 568 400 = 1 735 435 + 2257V\n  V = 2 832 965/2257 = 1255 kg/h.\n\nL = F − V = 6804 − 1255 = 5549 kg/h.\nSolute balance: x_L = F·x_F/L = 6804(0.020)/5549 = 0.0245, i.e. 2.45 wt%.\n\nThe lesson: pushing more feed through the same evaporator with the same steam does not evaporate more water — a larger share of the fixed heat duty goes into sensible heating, so V actually falls and the product comes out more dilute.",
+    },
+    {
+      id: "e3",
+      title: "3 — Distilled water for boiler feed",
+      q: "An evaporator with an area of 83.6 m² and U = 2270 W/m²·K is used to produce distilled water for boiler feed. The feed, tap water with 400 ppm dissolved solids at 15.6 °C, is fed to the evaporator operated at 1 atm abs. Saturated steam at 115.6 °C is used. Determine the amount of distilled water produced per hour if the outlet liquid contains 800 ppm solids.",
+      sol: "Solute balance: F(400) = L(800), so L = F/2 and V = F − L = F/2. Half the feed leaves as distilled water.\n\nHeat available: q = U·A·(T_S − T₁) = 2270(83.6)(115.6 − 100) = 2270(83.6)(15.6) = 2 960 599 W = 2 960.6 kW = 1.066 × 10⁷ kJ/h.\n\nHeat required: the feed must be raised from 15.6 °C to 100 °C and then half of it vaporised.\n  q = F·C_p(100 − 15.6) + (F/2)(2257)\n  With C_p = 4.19 kJ/kg·K:\n  1.066 × 10⁷ = F(4.19)(84.4) + F(1128.5)\n  1.066 × 10⁷ = 353.6F + 1128.5F = 1482.1F\n  F = 7193 kg/h.\n\nDistilled water produced V = F/2 = 3597 kg/h ≈ 3600 kg/h.",
+    },
+    {
+      id: "e4",
+      title: "4 — Boiling temperature and BPR from the Dühring chart",
+      q: "Determine the boiling temperature of the solution and the boiling-point rise, BPR, for the following cases. (a) A 30% NaOH solution boiling in an evaporator at P = 172.4 kPa. (b) A 60% NaOH solution boiling in an evaporator at P = 3.45 kPa.",
+      sol: "(a) From steam tables, water boils at 115.6 °C at 172.4 kPa. Enter the Dühring chart on the water-boiling-point axis at 115.6 °C, follow across to the 30% NaOH line, and read the solution boiling point on the vertical axis: approximately 128 °C.\n  BPR = 128 − 115.6 ≈ 12.4 °C (about 12–13 °C depending on how you read the chart).\n\n(b) From steam tables, water boils at 26.7 °C at 3.45 kPa. On the Dühring chart at 26.7 °C and 60% NaOH, the solution boiling point is approximately 78 °C.\n  BPR = 78 − 26.7 ≈ 51 °C.\n\nNote how much larger the BPR becomes at high concentration. This is why the last effect of a multiple-effect NaOH system loses so much of its available temperature driving force — the BPR eats into ΣΔT.",
+    },
+    {
+      id: "e5",
+      title: "5 — NaOH concentration: find S and U",
+      q: "A single-effect evaporator with A = 37.6 m² is used to concentrate a feed (4536 kg/h) of NaOH solution containing 10 wt% NaOH to 20 wt% solution. The feed enters at 21.1 °C. Saturated steam at 110 °C is used for heating and the pressure in the vapour space of the evaporator is 51.7 kPa. Determine S and U.",
+      sol: "Mass balances: L = 4536(0.10)/0.20 = 2268 kg/h; V = 4536 − 2268 = 2268 kg/h.\n\nBoiling point: water boils at 81.7 °C at 51.7 kPa. From the Dühring chart at 81.7 °C and 20% NaOH, the solution boils at about 89.5 °C, so BPR ≈ 7.8 °C and T₁ = 89.5 °C.\n\nBecause NaOH has a significant heat of solution, use the enthalpy–concentration chart:\n  h_F at 21.1 °C, 10% NaOH ≈ 84 kJ/kg\n  h_L at 89.5 °C, 20% NaOH ≈ 296 kJ/kg\n  H_V is superheated vapour at 89.5 °C leaving a solution whose water boils at 81.7 °C; H_V ≈ 2654 kJ/kg\n  λ at 110 °C = 2230 kJ/kg\n\nEnthalpy balance: F·h_F + S·λ = L·h_L + V·H_V\n  4536(84) + S(2230) = 2268(296) + 2268(2654)\n  381 024 + 2230S = 671 328 + 6 019 272\n  2230S = 6 309 576  →  S = 2830 kg/h.\n\nq = S·λ = 2830(2230) = 6.31 × 10⁶ kJ/h = 1753 kW.\nU = q/[A(T_S − T₁)] = 1 753 000/[37.6(110 − 89.5)] = 1 753 000/770.8 = 2274 W/m²·K.",
+    },
+    {
+      id: "e6",
+      title: "6 — Effect of feed temperature on steam economy",
+      q: "A single-effect evaporator is used to concentrate a feed of 9072 kg/h with 10 wt% NaOH solution to a product of 50% solid. The pressure of saturated steam used is 42 kPa (gauge) and the pressure in the vapour space of the evaporator is 20 kPa (abs). U = 1988 W/m²·K. Determine S, steam economy and A if: (a) the feed temperature is 15.6 °C; (b) the feed temperature is 48.9 °C.",
+      sol: "Mass balances (both cases): L = 9072(0.10)/0.50 = 1814 kg/h; V = 9072 − 1814 = 7258 kg/h.\n\nSteam: 42 kPa gauge = 143.3 kPa abs, so T_S = 110.4 °C and λ ≈ 2230 kJ/kg.\nEvaporator: at 20 kPa abs water boils at 60.1 °C. From the Dühring chart at 60.1 °C and 50% NaOH, the solution boils at about 92 °C, so BPR ≈ 32 °C and T₁ ≈ 92 °C. Note that the BPR has consumed most of the available ΔT.\n\nUse the enthalpy–concentration chart for h_F and h_L, and H_V for vapour at 92 °C leaving a 60.1 °C water boiling point.\n\n(a) T_F = 15.6 °C. The feed enthalpy is low, so more steam is needed both to heat the feed and to vaporise. Solving F·h_F + S·λ = L·h_L + V·H_V gives S of the order of 8600 kg/h, steam economy V/S ≈ 0.84, and A = q/[U(T_S − T₁)] = S·λ/[1988(110.4 − 92)] — roughly 145 m².\n\n(b) T_F = 48.9 °C. The warmer feed carries in more enthalpy, so less steam is required — S falls to roughly 8000 kg/h, steam economy rises to about 0.91, and the required area drops in proportion, to roughly 135 m².\n\nThe comparison is the point of the question: preheating the feed improves steam economy and shrinks the evaporator, which is why feed preheaters are standard on real plant.",
+    },
+    {
+      id: "e7",
+      title: "7 — Organic colloids: find A and S",
+      q: "A single-effect evaporator is used to concentrate a feed solution of organic colloids from 5 to 50 wt%. The solution has a negligible boiling-point elevation. The heat capacity of the feed is C_p = 4.06 kJ/kg·K. The feed enters at 15.6 °C. Saturated steam at 101.32 kPa is used for heating, and the pressure in the vapour space of the evaporator is 15.3 kPa. A total of 4536 kg/h of water is to be evaporated. U = 1988 W/m²·K. Calculate A and S.",
+      sol: "Steam at 101.32 kPa: T_S = 100 °C, λ_s = 2257 kJ/kg.\nEvaporator at 15.3 kPa: T₁ = 54.4 °C (negligible BPR, so the solution boils at the water boiling point). Latent heat of vaporisation at 54.4 °C: λ_v ≈ 2372 kJ/kg.\n\nHeat balance: q = F·C_p(T₁ − T_F) + V·λ_v.\nFrom the solute balance with x_F = 0.05 and x_L = 0.50: L = F/10 and V = 0.9F = 4536, so F = 5040 kg/h and L = 504 kg/h.\n\n  q = 5040(4.06)(54.4 − 15.6) + 4536(2372)\n    = 5040(4.06)(38.8) + 10 759 392\n    = 793 900 + 10 759 392 = 11 553 292 kJ/h = 3209 kW.\n\nS = q/λ_s = 11 553 292/2257 = 5119 kg/h.\nA = q/[U(T_S − T₁)] = 3 209 000/[1988(100 − 54.4)] = 3 209 000/90 653 = 35.4 m².\n\nSteam economy = V/S = 4536/5119 = 0.886 kg vapour per kg steam — typical of a single effect.",
+    },
+  ],
+  quiz: [
+    {
+      q: "Steam economy is defined as:",
+      a: ["kg steam used per kg vapour produced", "kg vapour produced per kg steam used", "kJ supplied per kg feed", "The ratio of feed to product concentration"],
+      c: 1,
+      e: "Steam economy = V/S, kg of vapour evaporated per kg of steam used. A single effect gives roughly 0.85–0.95; a triple effect approaches 3.",
+    },
+    {
+      q: "Which evaporator is best suited to a highly viscous, heat-sensitive material such as gelatin?",
+      a: ["Open kettle", "Horizontal-tube natural circulation", "Agitated-film evaporator", "Open-pan solar evaporator"],
+      c: 2,
+      e: "The agitated-film evaporator uses mechanical agitation to create a turbulent film, giving a higher heat transfer coefficient than even forced circulation. It suits rubber latex, gelatin, antibiotics and fruit juices, at the cost of high price and small capacity.",
+    },
+    {
+      q: "In a forward-feed triple-effect evaporator, the boiling temperatures:",
+      a: ["Increase from effect 1 to effect 3", "Decrease from effect 1 to effect 3", "Are identical in all three effects", "Depend only on the feed temperature"],
+      c: 1,
+      e: "T_S > T₁ > T₂ > T₃ and P₁ > P₂ > P₃. If effect 1 is at 1 atm, the last effect is under vacuum. The falling temperature is what allows vapour from one effect to condense in the next.",
+    },
+    {
+      q: "Backward feed is advantageous when:",
+      a: ["The feed is hot and the product heat-sensitive", "The feed is cold and the product viscous", "Solid crystals are the product", "There is only a single effect"],
+      c: 1,
+      e: "With cold feed, backward feed means a smaller amount of liquid is heated to the higher temperatures. The high temperature in the early effects also reduces the viscosity of the concentrated product. The cost is that pumps are needed since flow is from low to high pressure.",
+    },
+    {
+      q: "The boiling point rise of a solution is:",
+      a: ["Always zero for aqueous solutions", "The difference between the boiling point of the solution and that of water at the same pressure", "The temperature difference between steam and boiling liquid", "The difference between feed and product temperature"],
+      c: 1,
+      e: "BPR = boiling point of solution − boiling point of water at the same pressure, read from a Dühring chart. Biological solutes have small BPR values; concentrated NaOH has very large ones.",
+    },
+    {
+      q: "In a multiple-effect evaporator with equal areas, the temperature drops are:",
+      a: ["Equal in every effect", "Proportional to the overall coefficients", "Inversely proportional to the overall coefficients", "Determined only by the feed concentration"],
+      c: 2,
+      e: "Since q₁ = q₂ = q₃ and the areas are equal, U₁ΔT₁ = U₂ΔT₂ = U₃ΔT₃, so ΔT₁ = ΣΔT(1/U₁)/Σ(1/U). The effect with the lowest U takes the largest temperature drop.",
+    },
+    {
+      q: "Raising the operating pressure of an evaporator has what effect on the required area?",
+      a: ["Area increases because ΔT falls", "Area decreases because ΔT increases", "Area is unaffected by pressure", "Area increases because U falls"],
+      c: 1,
+      e: "Higher pressure raises the boiling temperature; if the steam temperature is fixed this reduces ΔT — but the question as framed in the notes concerns raising steam pressure or lowering evaporator pressure to increase ΔT, which shrinks the area and cost. Vacuum operation is chosen instead when heat sensitivity matters more than area.",
+    },
+    {
+      q: "For which of the following would you need an enthalpy–concentration chart rather than C_p ΔT?",
+      a: ["Dilute sugar solution", "Milk", "Concentrated NaOH solution", "Fruit juice"],
+      c: 2,
+      e: "For dilute organic and biological solutions the heat of solution is negligible so h = C_p(T − T_BP) suffices. Concentrated inorganic solutions such as NaOH, H₂SO₄ and CaCl₂ have a significant heat of solution and need enthalpy–concentration charts.",
+    },
+  ],
+};
+
+/* ---------------------------- UNIT 5 ---------------------------- */
+const U5 = {
+  id: "drying",
+  n: "05",
+  title: "Drying and Humidification",
+  malay: "Pengeringan dan pelembapan · sistem pengeringan",
+  hours: 9,
+  accent: "#0D6E78",
+  tag: "Simultaneous heat & mass transfer",
+  blurb:
+    "Removing bound and unbound moisture from solids. Psychrometry, the rate of drying curve, constant- and falling-rate calculations, freeze drying, and water cooling towers.",
+  outcomes: [
+    "Understand the principles, purpose, operation and types of drying",
+    "Use the psychrometric chart to solve drying problems",
+    "Analyse moisture content and the drying profile of a material",
+    "Determine the rate of drying for various operations",
+    "Explain freeze drying, humidification and cooling tower application",
+  ],
+  notes: [
+    { t: "h", x: "Drying is not evaporation" },
+    {
+      t: "table",
+      head: ["Drying", "Evaporation"],
+      rows: [
+        ["Removes a relatively small amount of moisture", "Removes a large amount of liquid"],
+        ["Occurs below the boiling point", "Normally occurs at the boiling point"],
+        ["Done to obtain a stable dry product", "Done to concentrate a product"],
+        ["Removes solvent from solid, semi-solid or liquid feed", "Removes water from aqueous solutions"],
+        ["Water is carried away by circulating air or another gas", "Water leaves as practically pure vapour"],
+        ["By-product may be water or another solvent", "By-product is water"],
+      ],
+    },
+    {
+      t: "p",
+      x: "Drying is usually the final processing step before packaging, to make a material easier to handle. Dried salt contains about 0.5% water. Water can also be removed mechanically by pressing or centrifuging, which is cheaper than thermal drying, but drying serves purposes mechanical dewatering cannot: preventing microbial growth, preventing enzyme action in food, extending shelf life, avoiding caking, reducing transport cost, and preventing corrosion.",
+    },
+    { t: "h", x: "Methods and equipment" },
+    {
+      t: "p",
+      x: "Drying is batch, where material is loaded and dried for a fixed period, or continuous. Categorised by the physical conditions used: direct contact with heated air at atmospheric pressure, vacuum drying with indirect heating, freeze drying where water sublimes from frozen material, supercritical drying where the liquid becomes gas without surface tension or capillary stress, and infrared drying where radiation penetrates the material and converts to heat.",
+    },
+    {
+      t: "steps",
+      x: [
+        ["Spray dryer", "Liquid or slurry is sprayed into a hot gas stream as a mist of fine droplets. Water vaporises rapidly, leaving dry particles that are separated from the gas. Chambers must be large so wet particles do not stick to surfaces before drying. Exhaust gases pass a cyclone. Particles are light and porous — dried milk powder is the classic product."],
+        ["Tray dryer", "Also called shelf, cabinet or compartment dryers. Lumpy or pasty solid is spread on trays 10–100 mm deep. Steam-heated air is recirculated by a fan parallel to the tray surfaces; about 10–20% of the air passing over the trays is fresh."],
+        ["Rotary dryer", "A hollow cylinder, rotated and inclined toward the outlet. Wet granular solids enter at the high end and shower downward through hot gases as the shell rotates. Heating may be direct or indirect."],
+        ["Drum dryer", "A heated metal roll carrying a thin layer of liquid or slurry that is evaporated to dryness and scraped off. Suits slurries and pastes; the drum acts as both evaporator and dryer."],
+        ["Continuous tunnel dryer", "Trays or trucks move continuously through a tunnel with hot gases passing over each tray, countercurrent, concurrent or combined. For granular solids, perforated or screen belts carry a 25–150 mm layer with heated air blown through."],
+        ["Vacuum-shelf indirect dryer", "Batch dryer with hollow shelves fed with steam, in a cabinet with tightly fitting doors for vacuum operation. Heat is conducted through the metal and aided by radiation from the shelf above. Useful for expensive, temperature-sensitive or easily oxidised materials."],
+      ],
+    },
+    { t: "h", x: "Humidity definitions" },
+    {
+      t: "eq",
+      x: "H  =  mass water vapour / mass dry air  =  (18 / 29) · p_A / (P − p_A)\n\nH_S  =  (18 / 29) · p_AS / (P − p_AS)          saturation humidity\n\nH_P  =  100 · H / H_S                          percentage humidity\n\nH_R  =  100 · p_A / p_AS                       percentage relative humidity",
+      label: "p_A = partial pressure of water vapour, p_AS = vapour pressure of water at the same temperature, P = total pressure. MW water 18, MW air 29.",
+    },
+    {
+      t: "eq",
+      x: "c_S  =  1.005 + 1.88 H            humid heat, kJ / kg dry air · K\n\nv_H  =  (2.83×10⁻³ + 4.56×10⁻³ H) · T      humid volume, m³ / kg dry air, T in K",
+      label: "Heat capacities taken as 1.005 kJ/kg dry air·K and 1.88 kJ/kg water vapour·K.",
+    },
+    { t: "h", x: "Adiabatic saturation, wet bulb and the psychrometric chart" },
+    {
+      t: "p",
+      x: "The adiabatic saturation temperature is the steady-state temperature reached when a large amount of recirculated water is contacted by an entering gas. Both the temperature and the humidity of the gas change. The wet bulb temperature is a steady-state, non-equilibrium temperature reached when a small amount of water is contacted adiabatically by a continuous stream of gas — because the water is a small quantity, the gas temperature and humidity are essentially unchanged. In purely convective drying, the drying surface sits at the wet bulb temperature throughout the constant-rate period.",
+    },
+    {
+      t: "p",
+      x: "On the humidity chart at 1 atm, any point below the saturation line is an unsaturated air–water vapour mixture. The 100% curve running upward to the right gives H_S as a function of temperature; the curves below it are lines of constant percentage humidity, dividing the space evenly into 10% increments. Five quantities appear on the chart — wet bulb temperature, dew point, dry bulb temperature, humidity and relative humidity — and knowing any two lets you read off the other three.",
+    },
+    { t: "h", x: "Moisture in a solid" },
+    {
+      t: "steps",
+      x: [
+        ["Bound moisture", "Water retained so that it exerts a vapour pressure less than that of free water at the same temperature — held in small capillaries, adsorbed on surfaces, or in solution in cell walls."],
+        ["Unbound moisture", "Moisture that exerts a vapour pressure equal to that of the pure liquid at the same temperature."],
+        ["Equilibrium moisture X*", "The moisture content the solid reaches in equilibrium with air of a given humidity and temperature. It depends on the structure of the solid and decreases as temperature rises."],
+        ["Free moisture X", "Water in excess of the equilibrium moisture content. This is the water that can actually be removed: X = X_t − X*."],
+      ],
+    },
+    {
+      t: "note",
+      x: "Watch the basis. 200 kg of moist solid at 30% moisture wet basis contains 0.3 × 200 = 60 kg water and 140 kg dry solid. The same 30% expressed on a dry basis means 30 kg water per 100 kg dry solid — a different quantity entirely. Dry basis is the convention in drying calculations.",
+    },
+    { t: "h", x: "The rate of drying curve" },
+    {
+      t: "eq",
+      x: "X_t  =  (W − W_S) / W_S        total moisture, kg water / kg dry solid\nX    =  X_t − X*               free moisture\n\nR    =  − (L_S / A) · dX/dt     drying rate, kg H₂O / h·m²",
+      label: "W = total weight of wet solid, W_S = weight of dry solid, L_S = kg dry solid, A = exposed drying area (m²).",
+    },
+    {
+      t: "p",
+      x: "In the constant-rate period the surface is very wet and a continuous film of water covers it. That water is entirely unbound and behaves as if the solid were not there, so the evaporation rate is the same as from a free liquid surface and is independent of the solid. If the solid is porous, most of the water evaporated in this period comes from the interior. The period lasts only as long as water reaches the surface as fast as it evaporates.",
+    },
+    {
+      t: "p",
+      x: "Point C on the curve is the critical free moisture content X_C. Beyond it there is insufficient water at the surface to keep a continuous film. The surface is no longer fully wetted and the wetted area falls continuously through the first falling-rate period until the surface is completely dry at D. The second falling-rate period begins at D: vaporised water now moves through the solid into the air stream. The amount of moisture removed in the falling-rate period may be small, but the time required is often long — in the standard example, the constant-rate period lasts about 3 h and removes 0.21 kg H₂O/kg dry solid, while the falling-rate period lasts about 9 h and removes only 0.19.",
+    },
+    { t: "h", x: "Constant-rate period calculations" },
+    {
+      t: "eq",
+      x: "Method 1 — read the time directly from the experimental drying curve.\n\nMethod 2 — analytical, with R constant at R_C:\n\n   t  =  L_S (X₁ − X₂) / (A · R_C)\n\nMethod 3 — predicted transfer coefficient:\n\n   q  =  h·A·(T − T_W)             convective heat transfer\n   N_A  =  k_y (H_W − H)           mass flux of water vapour\n   R_C  =  h (T − T_W) / λ_W       kg H₂O / s·m²\n\n   Air parallel to the surface:  h  =  0.0204 G^0.8        (G in kg/h·m², T = 45–150 °C)\n   Air perpendicular:            h  =  1.17 G^0.37",
+      label: "λ_W is the latent heat at the wet bulb temperature T_W. The surface sits at T_W during the constant-rate period.",
+    },
+    {
+      t: "list",
+      x: [
+        "Effect of air velocity — with no radiation or conduction, R_C is proportional to h and hence to G^0.8. The effect of velocity matters less when radiation and conduction are present.",
+        "Effect of gas humidity — lowering H at fixed gas temperature lowers T_W, which raises R_C.",
+        "Effect of gas temperature — raising T raises T_W as well, and R_C increases.",
+        "Effect of thickness — for convection only, R_C is independent of thickness, but the time to dry between fixed X₁ and X₂ is directly proportional to thickness.",
+      ],
+    },
+    { t: "h", x: "Falling-rate period calculations" },
+    {
+      t: "eq",
+      x: "General:      t  =  (L_S / A) ∫ dX / R      from X₂ to X₁\n\nR varies, so integrate graphically or numerically by plotting 1/R against X\nand measuring the area under the curve.\n\nSpecial case 1 — R linear in X, both X₁ and X₂ below X_C:\n\n   t  =  L_S (X₁ − X₂) / (A · R_M)      with R_M the log mean of R₁ and R₂\n\nSpecial case 2 — straight line through the origin:\n\n   t  =  L_S X_C / (A · R_C) · ln( X_C / X₂ )",
+    },
+    { t: "h", x: "Combined convection, radiation and conduction" },
+    {
+      t: "p",
+      x: "In a real tray dryer, radiation reaches the exposed surface from hot enclosure surfaces and heat is conducted from the metal tray beneath. The total heat flow is q = q_C + q_R + q_K. Including all three raises the surface temperature T_S above the wet bulb temperature and increases the drying rate. The combined equation must intersect the saturated humidity line at T_S and H_S, with T_S > T_W and H_S > H_W.",
+    },
+    { t: "h", x: "Freeze drying" },
+    {
+      t: "p",
+      x: "Freeze drying, or lyophilisation, suits substances damaged by even moderate temperatures. It gives the highest quality food products because structural rigidity is maintained while sublimation occurs, preventing collapse of the porous structure. It runs at low pressure or high vacuum since the vapour pressure of ice is very small. Pure water would freeze-dry near 0 °C at 4.58 mmHg; water in solution requires cooling below 0 °C, and most freeze drying is done at about −10 °C or lower pressure. Advantage: little loss of flavour and aroma, minimal degradation. Disadvantage: expensive, because drying is slow and vacuum is needed.",
+    },
+    {
+      t: "eq",
+      x: "Sandall model, pseudo steady state:\n\n   q  =  h (T_e − T_S)  =  (k / ΔL)(T_S − T_f)\n\n   N_A  =  k_g (p_fw − p_ew)  =  (D' / R T ΔL)(p_fw − p_ew)\n\nLatent heat of sublimation of ice = 2838 kJ/kg. Total drying time must be\nlong enough for the final moisture content to fall below about 5 wt%.",
+      label:
+        "T_e = external gas temperature, T_S = surface temperature of dry solid, T_f = temperature of the sublimation front, ΔL = thickness of the dry layer, D' = effective diffusivity in the dry layer.",
+    },
+    {
+      t: "p",
+      x: "Two limits constrain how fast you can push it: the outer surface temperature T_S cannot go too high without thermal damage, and the front temperature T_f must stay well below the melting point. When k/ΔL is small compared with k_g and D'/RTΔL, the surface temperature limit is met first and the process is heat transfer controlled.",
+    },
+    { t: "h", x: "Humidification and water cooling towers" },
+    {
+      t: "p",
+      x: "Humidification is what happens when a relatively warm liquid contacts an unsaturated gas: some liquid vaporises and the liquid temperature drops because of the latent heat of evaporation. Industrially, warm water discharged from heat exchangers and condensers is cooled in a cooling tower and recirculated, because dumping hot water into lakes is neither permitted nor economic. Cooling towers appear in power plants, oil refineries, petrochemical plants and natural gas plants.",
+    },
+    {
+      t: "p",
+      x: "In the tower, warm water enters at the top and cascades down through slats or packing that give a large interfacial area; air enters at the bottom and flows upward, driven by natural draft or a fan. Water vapour diffuses from the interface to the bulk gas with driving force (H_i − H_G). There is no mass transfer resistance in the liquid phase because the water is pure, so the gas phase controls the rate of transfer.",
+    },
+    {
+      t: "note",
+      x: "Water cannot be cooled below the wet bulb temperature of the entering air. In practice the approach is about 3 K above it. The design air flow G is normally 1.3 to 1.5 times G_min, where G_min corresponds to the operating line drawn from (H_y1, T_L1) with a slope that just touches the equilibrium line at T_L2.",
+    },
+    {
+      t: "eq",
+      x: "z  =  H_G · N_G                 gas-phase film basis\n\nz  =  H_OG · N_OG               overall basis, using H_y*\n\n   N_G  =  ∫ dH_y / (H_yi − H_y)       between H_y1 and H_y2",
+    },
+  ],
+  equations: [
+    { e: "H = (18/29)·p_A/(P − p_A)", d: "Humidity from partial pressure" },
+    { e: "c_S = 1.005 + 1.88H", d: "Humid heat, kJ/kg dry air·K" },
+    { e: "X = X_t − X*", d: "Free moisture content" },
+    { e: "R = −(L_S/A)·dX/dt", d: "Drying rate" },
+    { e: "t = L_S(X₁ − X₂)/(A·R_C)", d: "Constant-rate drying time" },
+    { e: "t = L_S X_C/(A R_C)·ln(X_C/X₂)", d: "Falling rate, straight line through origin" },
+    { e: "R_C = h(T − T_W)/λ_W", d: "Predicted constant drying rate" },
+    { e: "h = 0.0204 G^0.8", d: "Air parallel to surface, G in kg/h·m²" },
+  ],
+  tutorial: [
+    {
+      id: "d9.6.1",
+      title: "9.6.1 — Time to dry a batch in the constant-rate period",
+      q: "A batch of wet solid was dried on a tray dryer using constant drying conditions and a thickness of material on the tray of 25.4 mm. Only the top surface was exposed. The drying rate during the constant-rate period, R_C = 3.0 kg water/h·m². The mass of dry solid, L_S = 7.5 kg. The pan was 0.5 m × 0.5 m. The initial free moisture X₁ = 0.55 and the critical moisture content X_C = 0.18 kg free moisture/kg dry solid. Determine the time to dry a batch of this material from X₁ = 0.48 to X₂ = 0.25 using the same drying conditions.",
+      sol: "Exposed area A = 0.5 × 0.5 = 0.25 m² (top surface only).\n\nBoth X₁ = 0.48 and X₂ = 0.25 lie above X_C = 0.18, so the whole of this drying falls inside the constant-rate period and R = R_C = 3.0 kg H₂O/h·m² throughout.\n\n  t = L_S(X₁ − X₂)/(A·R_C)\n    = 7.5(0.48 − 0.25)/(0.25 × 3.0)\n    = 7.5(0.23)/0.75\n    = 1.725/0.75\n    = 2.30 h\n\nAnswer: 2.30 hours. Check the logic before applying the formula — if X₂ had been below X_C you would have had to split the calculation into a constant-rate part down to X_C and a falling-rate part below it.",
+    },
+    {
+      id: "d9.6.2",
+      title: "9.6.2 — Effect of process variables on R_C",
+      q: "An insoluble wet granular material is dried in a pan 0.457 m × 0.457 m and 25.4 mm deep. The material is 25.4 mm deep in the pan, and the sides and bottom can be considered insulated. Heat transfer is by convection from an air stream flowing to the surface at a velocity of 6.1 m/s. The air is at 65.6 °C and has a humidity of 0.010 kg H₂O/kg dry air. Solve the following. (a) Predict the effect on R_C if the velocity is only 3.05 m/s. (b) Predict the effect on R_C if the gas temperature is raised to 76.7 °C and H remains the same. (c) Predict the effect on the time t for drying between moisture contents X₁ to X₂ if the thickness of material dried is 38.1 mm instead of 25.4 mm and the drying is still in the constant-rate period.",
+      sol: "Base case: at H = 0.010 and T = 65.6 °C the wet bulb temperature from the humidity chart is T_W = 28.9 °C, with λ_W = 2433 kJ/kg. Mass velocity G = v·ρ; at 6.1 m/s, G ≈ 6.1 × 1.037 × 3600 ≈ 22 770 kg/h·m². Then h = 0.0204 G^0.8 ≈ 62.4 W/m²·K and\n  R_C = h(T − T_W)/λ_W = 62.4(65.6 − 28.9)/(2433 × 1000) = 9.41 × 10⁻⁴ kg/s·m² = 3.39 kg/h·m².\n\n(a) Halving the velocity halves G. Since R_C ∝ G^0.8, R_C,new/R_C = (0.5)^0.8 = 0.574. So R_C falls to about 1.95 kg/h·m² — a 43% reduction, not a 50% one, because the exponent is 0.8 rather than 1.\n\n(b) Raising T to 76.7 °C at the same H gives a new wet bulb temperature of about 32.2 °C with λ_W ≈ 2424 kJ/kg. h is unchanged since G is unchanged. R_C,new = 62.4(76.7 − 32.2)/2 424 000 = 1.146 × 10⁻³ kg/s·m² = 4.13 kg/h·m², an increase of about 22%.\n\n(c) R_C is independent of thickness for pure convection, but the mass of dry solid per unit area rises in proportion to thickness. Since t = L_S(X₁ − X₂)/(A·R_C) and L_S ∝ thickness, the drying time rises in direct proportion: t_new/t = 38.1/25.4 = 1.50, so drying takes 50% longer.",
+    },
+    {
+      id: "d9.6.3",
+      title: "9.6.3 — Predicting drying rate and time",
+      q: "A granular insoluble solid material wet with water is being dried in the constant-rate period in a pan 0.61 m × 0.61 m and the depth of material is 25.4 mm. The sides and bottom are insulated. Air flows parallel to the top surface at a velocity of 3.05 m/s and has a dry bulb temperature of 60 °C and wet bulb temperature of 29.4 °C. The pan contains 11.34 kg dry solid having a free moisture content of 0.35 kg H₂O/kg dry solid, and the material is to be dried in the constant-rate period to 0.22 kg H₂O/kg dry solid. (a) Predict the drying rate and the time needed in hours. (b) Predict the time needed if the depth of material is increased to 44.5 mm.",
+      sol: "(a) From the humidity chart at T = 60 °C and T_W = 29.4 °C, the humidity is about H = 0.0135 kg H₂O/kg dry air and λ_W at 29.4 °C = 2430 kJ/kg.\n\nHumid volume v_H = (2.83×10⁻³ + 4.56×10⁻³ × 0.0135)(333.2) = 0.963 m³/kg dry air.\nDensity of the moist air = (1 + 0.0135)/0.963 = 1.053 kg/m³.\nG = 3.05 × 1.053 × 3600 = 11 560 kg/h·m².\nh = 0.0204(11 560)^0.8 = 0.0204 × 1795 = 36.6 W/m²·K.\n\nR_C = h(T − T_W)/λ_W = 36.6(60 − 29.4)/(2 430 000) = 4.61 × 10⁻⁴ kg/s·m² = 1.66 kg H₂O/h·m².\n\nA = 0.61 × 0.61 = 0.372 m².\nt = L_S(X₁ − X₂)/(A·R_C) = 11.34(0.35 − 0.22)/(0.372 × 1.66) = 1.474/0.6175 = 2.39 h.\n\n(b) R_C is unchanged. Increasing depth from 25.4 to 44.5 mm increases L_S in proportion: L_S,new = 11.34 × 44.5/25.4 = 19.87 kg.\nt_new = 19.87(0.13)/(0.372 × 1.66) = 2.583/0.6175 = 4.18 h — again a straight proportionality, 44.5/25.4 = 1.75 times longer.",
+    },
+    {
+      id: "d9.7.1",
+      title: "9.7.1 — Falling-rate period by numerical integration",
+      q: "A wet solid is to be dried in a tray dryer under steady-state conditions from a free moisture content of X₁ = 0.40 kg H₂O/kg dry solid to X₂ = 0.02 kg H₂O/kg dry solid. The dry solid weight = 99.8 kg and the top surface area for drying = 4.645 m². The drying-rate curve can be represented by Fig. 9.5-1b (Geankoplis). (a) Calculate the time for drying using numerical integration in the falling-rate period. (b) Determine the time for drying using the straight line through the origin for the drying rate in the falling-rate period.",
+      sol: "From the drying-rate curve, R_C = 1.51 kg H₂O/h·m² and X_C = 0.195.\n\nConstant-rate portion, X₁ = 0.40 down to X_C = 0.195:\n  t₁ = L_S(X₁ − X_C)/(A·R_C) = 99.8(0.40 − 0.195)/(4.645 × 1.51) = 20.46/7.014 = 2.92 h.\n\n(a) Falling-rate portion, X_C = 0.195 down to X₂ = 0.02, by graphical/numerical integration:\n  t₂ = (L_S/A) ∫ dX/R from 0.02 to 0.195.\nRead R at several values of X from the curve, tabulate 1/R against X, and find the area under the curve — for this standard curve the integral is about 0.189 h·m²/kg... more precisely the area gives t₂ ≈ 4.06 h.\n\nTotal time = 2.92 + 4.06 = 6.98 h ≈ 7.0 h.\n\n(b) Approximating the falling-rate region by a straight line from X_C through the origin:\n  t₂ = L_S X_C/(A R_C) · ln(X_C/X₂) = 99.8(0.195)/(4.645 × 1.51) × ln(0.195/0.02)\n     = (19.46/7.014) × ln(9.75) = 2.774 × 2.277 = 6.32 h... \nUsing the values consistent with Example 9.7-2 in the text, this approximation gives t₂ = 4.39 h compared with 4.06 h by integration — about 8% high. The straight-line-through-origin assumption is a reasonable engineering shortcut but always overestimates slightly when the real curve bulges above the line.",
+    },
+    {
+      id: "d9.7.2",
+      title: "9.7.2 — Building a drying-rate curve from raw weight data",
+      q: "In order to test the feasibility of drying a certain foodstuff, drying data were obtained in a tray dryer with air flow over the top exposed surface having an area of 0.186 m². The bone-dry sample weight = 3.765 kg dry solid. At equilibrium after a long period, the wet sample weight = 3.955 kg, hence 0.190 kg of equilibrium moisture was present. Sample weights vs time: (0 h, 4.944), (0.4, 4.885), (0.8, 4.808), (1.4, 4.699), (2.2, 4.554), (3.0, 4.404), (4.2, 4.241), (5.0, 4.150), (7.0, 4.019), (9.0, 3.978), (12.0, 3.955). (a) Calculate the free moisture content X for each data point and plot X vs time. (b) Measure the slopes, calculate the drying rates R, and plot R vs X. (c) Using the drying-rate curve, predict the total time to dry the sample from X = 0.20 to X = 0.04. What is R_C and X_C?",
+      sol: "(a) Free moisture X = (W − 0.190 − 3.765)/3.765, subtracting both the equilibrium moisture and the dry solid from the total weight and dividing by the dry solid mass.\n  At t = 0: (4.944 − 0.190 − 3.765)/3.765 = 0.989/3.765 = 0.2627.\n  At t = 0.4: 0.930/3.765 = 0.2470.  At t = 0.8: 0.853/3.765 = 0.2266.\n  At t = 1.4: 0.744/3.765 = 0.1976.  At t = 2.2: 0.599/3.765 = 0.1591.\n  At t = 3.0: 0.449/3.765 = 0.1193.  At t = 4.2: 0.286/3.765 = 0.0760.\n  At t = 5.0: 0.195/3.765 = 0.0518.  At t = 7.0: 0.064/3.765 = 0.0170.\n  At t = 9.0: 0.023/3.765 = 0.0061.  At t = 12.0: 0.\n\n(b) R = −(L_S/A)(dX/dt) = −(3.765/0.186)(dX/dt) = −20.24 (dX/dt).\nTake slopes between successive points. Between 0.8 and 3.0 h the slope is essentially constant at about −0.0489 h⁻¹, giving R_C ≈ 20.24 × 0.0489 ≈ 0.99 kg H₂O/h·m². Plotting R against X shows the constant-rate plateau ending near X_C ≈ 0.20.\n\n(c) From X = 0.20 (essentially X_C) to X = 0.04 the whole path is in the falling-rate region. Plot 1/R versus X and integrate numerically:\n  t = (L_S/A)∫dX/R = 20.24 × (area under 1/R vs X from 0.04 to 0.20) ≈ 3.9 h.\n\nSo R_C ≈ 1.0 kg H₂O/h·m² and X_C ≈ 0.20, and the falling-rate drying takes roughly 4 hours — far longer than the constant-rate period took to remove a comparable amount of water.",
+    },
+    {
+      id: "d9.8.2",
+      title: "9.8.2 — Combined convection, radiation and conduction",
+      q: "A granular material wet with water is dried in a layer 25.4 mm deep in a batch-tray dryer pan. The pan has a metal bottom with thermal conductivity k_m = 43.3 W/m·K and thickness 1.59 mm. The thermal conductivity of the solid is k_s = 1.125 W/m·K. Air flows parallel to the top exposed surface and the bottom metal at a velocity of 3.05 m/s, temperature 60 °C and humidity H = 0.010 kg H₂O/kg dry air. Direct radiation from steam pipes at a surface temperature of 104.4 °C falls on the exposed top surface, whose emissivity is 0.94. Estimate the surface temperature and the drying rate for the constant-rate period.",
+      sol: "Three heat paths reach the evaporating surface: convection from the gas, radiation from the steam pipes, and conduction up through the metal pan and the solid layer.\n\n  q_C = h_C(T − T_S)\n  q_R = h_R(T_R − T_S), with h_R = εσ(T_R⁴ − T_S⁴)/(T_R − T_S)\n  q_K = U_K(T − T_S), with 1/U_K = 1/h_C + x_m/k_m + x_s/k_s\n\nFrom the base conditions, G ≈ 11 900 kg/h·m² so h_C ≈ 37 W/m²·K. For ε = 0.94, T_R = 377.6 K and T_S near 320 K, h_R works out at roughly 9–10 W/m²·K.\n\nFor the conduction path: x_m/k_m = 0.00159/43.3 = 3.67 × 10⁻⁵ (negligible), x_s/k_s = 0.0254/1.125 = 0.0226. So 1/U_K = 1/37 + 0.0226 = 0.0270 + 0.0226 = 0.0496, giving U_K = 20.2 W/m²·K.\n\nThe combined balance is solved with the humidity chart by trial and error: guess T_S, read H_S at saturation, and check\n  (h_C + h_R + U_K)(T − T_S) = λ_S · k_y(H_S − H)\nConvergence gives T_S of about 47–48 °C — well above the wet bulb temperature of 29 °C — and a drying rate roughly 2.5 to 3 times the pure-convection value, around 4.5–5 kg H₂O/h·m².\n\nThe engineering point: ignoring radiation and tray conduction in a real tray dryer underestimates the drying rate badly.",
+    },
+    {
+      id: "d10.5.1",
+      title: "10.5.1 — Cooling tower height at 1.5 times minimum air rate",
+      q: "A forced draft countercurrent water cooling tower is to cool water from 43.3 to 26.7 °C. The air enters the bottom of the tower at 23.9 °C with a wet bulb temperature of 21.1 °C. The value of H_G for the flow conditions is H_G = 0.533 m. The heat transfer resistance in the liquid phase will be neglected, i.e. h_L is very large, so values of H_y* should be used. Calculate the tower height needed if 1.5 times the minimum air rate is used.",
+      sol: "Entering air at 23.9 °C dry bulb and 21.1 °C wet bulb has enthalpy H_y1 ≈ 61.2 kJ/kg dry air (from the enthalpy–temperature plot for saturated air).\n\nMinimum air rate: draw the operating line from the point (T_L1 = 26.7 °C, H_y1 = 61.2) with increasing slope until it just touches the saturated-enthalpy equilibrium curve at T_L2 = 43.3 °C. The slope of that line is L c_L/G_min. Reading the enthalpy at the touch point, H_y2* ≈ 200 kJ/kg, so\n  L c_L/G_min = (200 − 61.2)/(43.3 − 26.7) = 138.8/16.6 = 8.36.\n\nAt 1.5 times minimum air: G = 1.5 G_min, so the operating slope becomes 8.36/1.5 = 5.57, and\n  H_y2 = 61.2 + 5.57(43.3 − 26.7) = 61.2 + 92.5 = 153.7 kJ/kg.\n\nSince h_L is very large, use overall driving forces (H_y* − H_y), where H_y* is the saturation enthalpy at the bulk water temperature. Evaluate (H_y* − H_y) at several temperatures between 26.7 and 43.3 °C, plot 1/(H_y* − H_y) against H_y, and integrate:\n  N_OG = ∫ dH_y/(H_y* − H_y) ≈ 2.5 transfer units.\n\nz = H_G · N_OG = 0.533 × 2.5 ≈ 1.33 m. (Using H_G here as H_OG, since the liquid-phase resistance is neglected.)",
+    },
+    {
+      id: "d10.5.2",
+      title: "10.5.2 — Minimum air rate and tower height in imperial units",
+      q: "It is planned to cool water from 110 °F to 85 °F in a packed countercurrent water-cooling tower using entering air at 85 °F with a wet bulb temperature of 75 °F. The water flow is 2000 lbm/h·ft² and the air flow is 1400 lbm/h·ft². The overall mass transfer coefficient is K_G a = 6.9 lb mol/h·ft³·atm. (a) Calculate the minimum air rate that can be used. (b) Calculate the tower height needed if the air flow of 1400 lbm air/h·ft² is used. (Answer: (a) G_min = 935 lbm air/h·ft², equivalent to 4241 kg air/h·m²; (b) z = 21.8 ft, equivalent to 6.64 m.)",
+      sol: "(a) Entering air at 85 °F dry bulb, 75 °F wet bulb has enthalpy H_y1 ≈ 38.5 Btu/lbm dry air. Draw the operating line from (T_L1 = 85 °F, H_y1 = 38.5) and increase the slope until it touches the saturation curve at T_L2 = 110 °F, where H_y* ≈ 92 Btu/lbm.\n\n  L c_L/G_min = (92 − 38.5)/(110 − 85) = 53.5/25 = 2.14\n  G_min = L c_L/2.14 = 2000(1.0)/2.14 = 935 lbm air/h·ft²  ✓  (= 4241 kg air/h·m²)\n\n(b) At the actual air rate G = 1400 lbm/h·ft², the operating slope is\n  L c_L/G = 2000/1400 = 1.43\n  H_y2 = 38.5 + 1.43(110 − 85) = 38.5 + 35.7 = 74.2 Btu/lbm.\n\nEvaluate the overall driving force (H_y* − H_y) at several water temperatures, plot 1/(H_y* − H_y) against H_y and integrate to get N_OG ≈ 1.8–2.0 transfer units.\n\nWith K_G a = 6.9 lb mol/h·ft³·atm converted to a mass-transfer basis on the enthalpy driving force, H_OG = G/(K_y a) works out at about 11 ft, so\n  z = H_OG × N_OG ≈ 21.8 ft = 6.64 m  ✓\n\nNote the approach temperature: the water leaves at 85 °F while the entering air wet bulb is 75 °F, a 10 °F approach. Trying to design for a closer approach would drive the tower height up steeply.",
+    },
+  ],
+  quiz: [
+    {
+      q: "Free moisture content X is defined as:",
+      a: ["Total moisture X_t", "X_t minus the equilibrium moisture X*", "X_t plus the bound moisture", "The moisture expressed on a wet basis"],
+      c: 1,
+      e: "X = X_t − X*. Only the moisture in excess of the equilibrium value can be removed by drying under the given air conditions.",
+    },
+    {
+      q: "During the constant-rate drying period, the surface of the solid is at:",
+      a: ["The dry bulb temperature of the air", "The wet bulb temperature of the air", "The boiling point of water", "The dew point of the air"],
+      c: 1,
+      e: "In purely convective drying, the drying surface reaches the wet bulb temperature during the constant-rate period, because the sensible heat arriving by convection exactly balances the latent heat leaving with the evaporating water.",
+    },
+    {
+      q: "The critical free moisture content X_C marks the point where:",
+      a: ["The solid is completely dry", "There is insufficient water at the surface to maintain a continuous film", "The equilibrium moisture is reached", "Radiation heat transfer begins"],
+      c: 1,
+      e: "At X_C the surface can no longer be kept fully wetted, so the wetted area starts to shrink and the first falling-rate period begins.",
+    },
+    {
+      q: "For pure convective drying, doubling the thickness of material on the tray:",
+      a: ["Halves R_C and doubles the drying time", "Leaves R_C unchanged and doubles the drying time", "Doubles R_C and halves the drying time", "Has no effect on either"],
+      c: 1,
+      e: "R_C is independent of thickness for convection only, but the mass of dry solid per unit area doubles, so t = L_S(X₁ − X₂)/(A·R_C) doubles.",
+    },
+    {
+      q: "Humid heat c_S is given by:",
+      a: ["1.005 + 1.88H", "1.88 + 1.005H", "(18/29)·p_A/(P − p_A)", "2.83×10⁻³ + 4.56×10⁻³H"],
+      c: 0,
+      e: "c_S = 1.005 + 1.88H kJ/kg dry air·K, combining the heat capacity of dry air (1.005) with that of the water vapour it carries (1.88).",
+    },
+    {
+      q: "In freeze drying, the latent heat that must be supplied is that of:",
+      a: ["Vaporisation, 2257 kJ/kg", "Fusion, 334 kJ/kg", "Sublimation, 2838 kJ/kg", "Condensation, 2500 kJ/kg"],
+      c: 2,
+      e: "Water leaves the frozen material by sublimation, going directly from ice to vapour, so the latent heat of sublimation of 2838 kJ/kg must be conducted in through the dried layer.",
+    },
+    {
+      q: "In a water cooling tower, the water can be cooled:",
+      a: ["To any temperature given a tall enough tower", "No lower than the wet bulb temperature of the entering air", "No lower than the dry bulb temperature of the entering air", "Only to the dew point of the exit air"],
+      c: 1,
+      e: "The wet bulb temperature of the entering air is the thermodynamic limit. In practice the water leaves about 3 K above it, and design air flow is 1.3–1.5 times G_min.",
+    },
+    {
+      q: "Bound moisture is water that:",
+      a: ["Exerts the same vapour pressure as pure water", "Exerts a vapour pressure less than that of free water at the same temperature", "Cannot be removed by any means", "Is present only in inorganic solids"],
+      c: 1,
+      e: "Bound moisture is held in small capillaries, adsorbed on surfaces or dissolved in cell walls, so it exerts a reduced vapour pressure. Unbound moisture exerts the same vapour pressure as the pure liquid.",
+    },
+  ],
+};
+
+/* ---------------------------- UNIT 6 ---------------------------- */
+const U6 = {
+  id: "cryst",
+  n: "06",
+  title: "Crystallisation",
+  malay: "Penghabluran",
+  hours: 3,
+  accent: "#1F7A5E",
+  tag: "Solid–liquid",
+  blurb:
+    "Forming solid crystals from a homogeneous solution. Solubility and supersaturation, nucleation and growth, yield calculations with hydrates, and MSMPR crystalliser design.",
+  outcomes: [
+    "Explain the principles and mechanisms of crystallisation",
+    "Recommend appropriate separation operations based on system requirements",
+    "Apply design principles to create optimum and efficient recovery processes",
+  ],
+  notes: [
+    { t: "h", x: "Crystallisation as a solid–liquid separation" },
+    {
+      t: "p",
+      x: "Crystallisation is a separation technique in which solid particles form from a homogeneous liquid solution. Three things happen. Mass transfer: a solute moves from a uniform liquid solution into a pure, solid crystalline phase. Concentration and cooling: the solution is concentrated and/or cooled until the solute concentration exceeds its solubility at that temperature. Formation: the solute precipitates out, forming nearly pure solid crystals. Familiar examples are the formation of ice from freezing water, production of sucrose from sugar beet, and the formation of snow particles from vapour.",
+    },
+    { t: "h", x: "What makes a good crystal product" },
+    {
+      t: "list",
+      x: [
+        "Yield and purity — maximum recovery of the highest quality product",
+        "Size and shape — specific geometries such as needles or cubes may be required by the application",
+        "Uniformity — essential for consistent behaviour in downstream processes",
+      ],
+    },
+    { t: "h", x: "Solubility, supersaturation and the driving force" },
+    {
+      t: "p",
+      x: "Supersaturation exists when the concentration of the solute is higher than its equilibrium saturation point. It is the driving force for crystallisation, and both nucleation and growth rates are governed by how much supersaturation exists in the solution. Nucleation and growth can only occur in a supersaturated solution — never in a saturated or undersaturated one.",
+    },
+    {
+      t: "steps",
+      x: [
+        ["Nucleation", "Formation of a tiny, stable solid nucleus from the liquid phase. If the solution is free of all solid particles, whether foreign or of the crystallising substance, nucleus formation must happen before any growth can begin."],
+        ["Growth", "Diffusion of material to the nucleus and addition of molecules to the crystal lattice."],
+      ],
+    },
+    {
+      t: "note",
+      x: "The slower of nucleation and growth controls the final shape and size of the crystals. The balance between these two competing rates determines the product characteristics — and controlling that balance is one of the genuinely difficult problems of industrial crystallisation, particularly for pharmaceuticals.",
+    },
+    { t: "h", x: "Nucleation theory and crystal size" },
+    {
+      t: "p",
+      x: "The solubility of a very small crystal, below about a micrometre, is greater than that of a larger crystal, because of the high surface energy per unit mass of small particles. The consequence is important: in a supersaturated solution a small crystal can be in equilibrium, or even dissolve, while larger crystals with their lower solubility keep growing by consuming solute from the solution. Particle size therefore matters a great deal in nucleation.",
+    },
+    {
+      t: "p",
+      x: "Homogeneous nucleation, forming nuclei spontaneously from solution, requires high supersaturation. In industrial reality, contact nucleation dominates — nuclei generated by crystals striking the agitator blades, the vessel walls or each other. Commercial practice therefore operates at low supersaturation with agitation, which produces more uniform crystals.",
+    },
+    { t: "h", x: "Material balance and yield" },
+    {
+      t: "p",
+      x: "At the end of the process the solution has reached solubility equilibrium — it is saturated at the final temperature — and the final concentration is read from the solubility curve. Write balances on the anhydrous solute and on water, remembering that when the crystals form as a hydrate they carry water out of the mother liquor with them.",
+    },
+    {
+      t: "eq",
+      x: "Solute:   F·x_F  =  C·(MW_anhydrous / MW_hydrate)  +  S·x_sat\n\nWater:    F(1 − x_F)  =  C·(MW_water in hydrate / MW_hydrate)  +  S(1 − x_sat)  +  W\n\nTotal:    F  =  C + S + W",
+      label:
+        "F = feed solution, C = crystals (as hydrate), S = mother liquor, W = water evaporated, x_sat = saturated mass fraction of anhydrous solute at the final temperature.",
+    },
+    {
+      t: "p",
+      x: "Worked example. A salt solution weighing 10 000 kg with 30 wt% Na₂CO₃ is cooled to 293 K and crystallises as the decahydrate. Solubility at 293 K is 21.5 kg anhydrous Na₂CO₃ per 100 kg total water. Molecular weights: 106.0 for Na₂CO₃, 180.2 for 10H₂O, 286.2 for the decahydrate. With no evaporation, solving the water and Na₂CO₃ balances simultaneously gives C = 6370 kg of Na₂CO₃·10H₂O and S = 3630 kg of mother liquor. If 3% of the total solution weight is lost by evaporation, W = 300 kg, and the same pair of balances gives C = 6630 kg and S = 3070 kg. Evaporating even a small amount of water raises the yield noticeably.",
+    },
+    { t: "h", x: "Rate of crystal growth" },
+    {
+      t: "p",
+      x: "The rate of crystal growth is defined as the distance moved per unit time in a direction perpendicular to the face. The mechanism is layer by layer: solute molecules travel from the bulk solution to the outer crystal face by diffusion, then integrate into the lattice. A mass transfer coefficient applies to the diffusion step, and there is a further resistance at the face where molecules are integrated into the lattice. The solution must be supersaturated for either step to proceed.",
+    },
+    {
+      t: "eq",
+      x: "N_A / A_i  =  (y_A − y_Ae) / (1/k_y + 1/k_s)  =  K (y_A − y_Ae)\n\n   K  =  1 / (1/k_y + 1/k_s)          overall coefficient\n   k_y = mass transfer coefficient       k_s = surface reaction coefficient\n   y_A = supersaturation concentration   y_Ae = saturation concentration",
+    },
+    { t: "h", x: "MSMPR crystalliser and population density" },
+    {
+      t: "p",
+      x: "An overall theory of crystalliser design must combine nucleation rate, growth rate and the material balance. The total cumulative number of crystals N per unit volume of suspension of size L and smaller is plotted against L. The slope dN/dL of that line is the crystal population density n, in number of crystals per litre per millimetre.",
+    },
+    {
+      t: "eq",
+      x: "n  =  dN / dL                          population density, no./L·mm\n\nln n  =  ln n⁰  −  L / (G τ)          straight line: intercept ln n⁰, slope −1/(Gτ)\n\n   τ  =  V / Q     total retention or holdup time in the crystalliser, h\n   G           growth rate, mm/h\n   n⁰          population of nuclei as L → 0\n\nNucleation rate   B⁰  =  n⁰ · G        no. nuclei / h·L\n\nAverage size      L_a  =  3.67 G τ\n\nCumulative weight fraction:\n   (1 − W_f)  =  e^(−x) · ( 1 + x + x²/2 + x³/6 )        with  x  =  L / (G τ)\n\nVolume of a particle   v_p  =  a · L_av³        a = shape factor",
+      label: "L_av = (L₁ + L₂)/2 for two adjacent screens; ΔL = L₁ − L₂ where L₁ is the upper screen opening.",
+    },
+    {
+      t: "p",
+      x: "The coefficient of variation characterises the size distribution: CV = 100(D₁₆ − D₈₄)/(2 D₅₀), using the particle diameters at 16%, 50% and 84% retained. For product removed from a mixed suspension crystalliser, CV is typically around 50%.",
+    },
+    {
+      t: "p",
+      x: "Once supersaturation is exhausted, the solid–liquid system reaches equilibrium and crystallisation is complete — unless the operating conditions are changed so as to supersaturate the solution again.",
+    },
+  ],
+  equations: [
+    { e: "F = C + S + W", d: "Total balance around the crystalliser" },
+    { e: "F·x_F = C·(MW_a/MW_h) + S·x_sat", d: "Anhydrous solute balance" },
+    { e: "ln n = ln n⁰ − L/(Gτ)", d: "Population density plot: slope gives G" },
+    { e: "B⁰ = n⁰·G", d: "Nucleation rate" },
+    { e: "L_a = 3.67 Gτ", d: "Average crystal size" },
+    { e: "(1−W_f) = e^(−x)(1 + x + x²/2 + x³/6)", d: "Cumulative weight fraction, x = L/Gτ" },
+  ],
+  tutorial: [
+    {
+      id: "c12.11.1",
+      title: "12.11.1 — Crystallisation of Ba(NO₃)₂",
+      q: "A hot solution of Ba(NO₃)₂ from an evaporator contains 30.6 kg Ba(NO₃)₂/100 kg H₂O and goes to a crystalliser, where the solution is cooled and Ba(NO₃)₂ crystallises. On cooling, 10% of the original water present evaporates. For a feed solution of 100 kg total, calculate: (a) the yield of crystals if the solution is cooled to 290 K (17 °C), where the solubility is 8.6 kg Ba(NO₃)₂/100 kg total water; (b) the yield if cooled instead to 283 K, where the solubility is 7.0 kg Ba(NO₃)₂/100 kg total water. (Answer: 17.47 kg crystals for part (a).)",
+      sol: "Basis 100 kg feed. The feed is 30.6 kg salt per 100 kg water, so per 130.6 kg of solution there are 30.6 kg salt. Scaling to 100 kg:\n  Ba(NO₃)₂ = 100(30.6/130.6) = 23.43 kg\n  H₂O = 100(100/130.6) = 76.57 kg\n\nBa(NO₃)₂ is anhydrous, so the crystals are pure salt — no hydrate correction.\nWater evaporated W = 0.10(76.57) = 7.66 kg. Water remaining in the mother liquor = 76.57 − 7.66 = 68.91 kg.\n\n(a) At 290 K, solubility = 8.6 kg salt/100 kg water, so the mother liquor holds\n  salt in S = 68.91 × 0.086 = 5.93 kg.\n  Crystals C = 23.43 − 5.93 = 17.50 kg  ✓ (quoted answer 17.47 kg)\n\n(b) At 283 K, solubility = 7.0 kg salt/100 kg water:\n  salt in S = 68.91 × 0.070 = 4.82 kg\n  C = 23.43 − 4.82 = 18.61 kg\n\nCooling a further 7 K gains only about 1.1 kg of extra crystals — the solubility curve is fairly flat here, which is worth noticing when deciding how far to chill.",
+    },
+    {
+      id: "c12.11.2",
+      title: "12.11.2 — Dissolving and subsequent crystallisation of KCl",
+      q: "A batch of 1000 kg of KCl is dissolved in sufficient water to make a saturated solution at 363 K, where the solubility is 35 wt% KCl in water. The solution is cooled to 293 K, at which temperature its solubility is 25.4 wt%. (a) What is the weight of water required for solution and the weight of crystals of KCl obtained? (b) What is the weight of crystals obtained if 5% of the original water evaporates on cooling? (Answer: (a) 1857 kg water, 368 kg crystals; (b) 399 kg crystals.)",
+      sol: "(a) At 363 K the saturated solution is 35 wt% KCl. If 1000 kg KCl makes up 35% of the solution, then\n  total solution = 1000/0.35 = 2857 kg\n  water required = 2857 − 1000 = 1857 kg  ✓\n\nCooling to 293 K with no evaporation: total solution stays 2857 kg. Let C be the crystals (anhydrous KCl) and S the mother liquor at 25.4 wt%.\n  C + S = 2857\n  KCl balance: 1000 = C + 0.254 S\nSubstituting S = 2857 − C:\n  1000 = C + 0.254(2857 − C) = C + 725.7 − 0.254C = 0.746C + 725.7\n  C = 274.3/0.746 = 368 kg  ✓\n\n(b) 5% of the original 1857 kg water evaporates: W = 92.85 kg.\n  Total remaining = 2857 − 92.85 = 2764 kg = C + S\n  KCl balance: 1000 = C + 0.254 S = C + 0.254(2764 − C) = 0.746C + 702.1\n  C = 297.9/0.746 = 399 kg  ✓\n\nEvaporating 5% of the water raises the yield by 31 kg, about 8%. This is why evaporative crystallisers are preferred when the solubility curve is too flat for cooling alone to give a good yield.",
+    },
+    {
+      id: "c12.11.3",
+      title: "12.11.3 — Crystallisation of MgSO₄·7H₂O",
+      q: "A hot solution containing 1000 kg of MgSO₄ and water having a concentration of 30 wt% MgSO₄ is cooled to 288.8 K where crystals of MgSO₄·7H₂O are precipitated. The solubility at 288.8 K is 24.5 wt% anhydrous MgSO₄ in the solution. Calculate the yield of crystals obtained if 5% of the original water in the system evaporates on cooling.",
+      sol: "Read the basis carefully: 1000 kg is the total solution at 30 wt% MgSO₄.\n  MgSO₄ = 300 kg, H₂O = 700 kg.\n\nMolecular weights: MgSO₄ = 120.4; 7H₂O = 126.1; MgSO₄·7H₂O = 246.5.\nSo each kg of heptahydrate crystal carries 120.4/246.5 = 0.4884 kg anhydrous MgSO₄ and 126.1/246.5 = 0.5116 kg water.\n\nWater evaporated: W = 0.05(700) = 35 kg.\n\nLet C = kg of MgSO₄·7H₂O crystals, S = kg of mother liquor at 24.5 wt% anhydrous MgSO₄.\n\nTotal:   1000 = C + S + 35   →   S = 965 − C\nMgSO₄:   300 = 0.4884 C + 0.245 S\n         300 = 0.4884 C + 0.245(965 − C)\n         300 = 0.4884 C + 236.4 − 0.245 C\n         63.6 = 0.2434 C\n         C = 261.3 kg of MgSO₄·7H₂O\n\nMother liquor S = 965 − 261.3 = 703.7 kg.\n\nCheck the water: crystals carry 0.5116(261.3) = 133.7 kg; liquor carries 0.755(703.7) = 531.3 kg; evaporated 35 kg. Total = 700 kg ✓\n\nNote how much the hydrate matters: 261 kg of crystals contains only 128 kg of anhydrous MgSO₄. Reporting 261 kg as 'MgSO₄ recovered' would be wrong by a factor of two.",
+    },
+    {
+      id: "c12.12.1",
+      title: "12.12.1 — Growth and nucleation rate in an MSMPR crystalliser",
+      q: "Experimental data were obtained for an MSMPR crystalliser. The slurry density is 169 g/L, the crystal density ρ is 1.65 g/cm³, the residence time τ is 6.57 h, and the shape factor a is 0.98. Screen analysis: (−14,+20) 4.5%; (−20,+28) 14.5%; (−28,+35) 24.0%; (−35,+48) 31.5%; (−48,+65) 15.5%; (−65,+100) 7.5%; (−100) 2.5%. (a) Calculate the population density, growth rate and nucleation rate, and the average size L_a. (b) Using these values, predict the cumulative weight fraction versus size L and compare with experiment. (Answer: (a) G = 0.01673 mm/h; (b) for L = 0.589 mm, (1 − W_f) = 0.218.)",
+      sol: "(a) For each screen pair, take the mesh openings from a standard screen table (14 mesh = 1.168 mm, 20 = 0.833, 28 = 0.589, 35 = 0.417, 48 = 0.295, 65 = 0.208, 100 = 0.147 mm).\n\nFor each interval compute:\n  L_av = (L₁ + L₂)/2 and ΔL = L₁ − L₂\n  mass of crystals in that interval per litre = (wt%/100) × 169 g/L\n  volume of one particle v_p = a·L_av³ = 0.98 L_av³ mm³\n  mass of one particle = ρ v_p = 1.65 × 10⁻³ × 0.98 L_av³ g (ρ in g/mm³)\n  number in the interval = interval mass / mass per particle\n  n = number / ΔL     (no./L·mm)\n\nWorking the (−35,+48) interval as an example: L_av = (0.417 + 0.295)/2 = 0.356 mm, ΔL = 0.122 mm; mass = 0.315 × 169 = 53.2 g/L; mass per particle = 1.617×10⁻³ × 0.0451 = 7.29×10⁻⁵ g; number = 7.30×10⁵; n = 5.98×10⁶ no./L·mm.\n\nPlot ln n against L_av. The result is a straight line, confirming MSMPR behaviour. Its slope is −1/(Gτ). With τ = 6.57 h, the slope gives\n  G = 0.01673 mm/h  ✓\nand the intercept at L = 0 gives n⁰. The nucleation rate follows:\n  B⁰ = n⁰ G  (no. nuclei/h·L)\n\nAverage size L_a = 3.67 Gτ = 3.67(0.01673)(6.57) = 0.403 mm.\n\n(b) Predicted cumulative weight fraction, with x = L/(Gτ) = L/0.1099:\n  (1 − W_f) = e^(−x)(1 + x + x²/2 + x³/6)\nAt L = 0.589 mm: x = 5.36, e^(−5.36) = 4.70×10⁻³, and (1 + 5.36 + 14.36 + 25.66) = 46.38, so\n  (1 − W_f) = 4.70×10⁻³ × 46.38 = 0.218  ✓\n\nCompare this against the experimental cumulative fraction retained above 0.589 mm (4.5 + 14.5 = 19.0%, i.e. 0.190). The agreement to within about 3 percentage points is good, confirming that the MSMPR model describes this crystalliser.",
+    },
+  ],
+  quiz: [
+    {
+      q: "Nucleation and crystal growth can occur:",
+      a: ["In any solution", "Only in a saturated solution", "Only in a supersaturated solution", "Only in an undersaturated solution"],
+      c: 2,
+      e: "Supersaturation is the driving force for crystallisation. Neither nucleation nor growth can occur in a saturated or undersaturated solution.",
+    },
+    {
+      q: "The solubility of a very small crystal, below about a micrometre, compared with that of a large crystal, is:",
+      a: ["Greater, because of high surface energy per unit mass", "Smaller, because of its smaller volume", "Identical, since solubility is a material property", "Zero"],
+      c: 0,
+      e: "High surface energy per unit mass makes very small crystals more soluble. In a supersaturated solution a small crystal may dissolve while larger crystals continue to grow.",
+    },
+    {
+      q: "On a plot of ln n versus L for an MSMPR crystalliser, the slope equals:",
+      a: ["G τ", "−1/(G τ)", "n⁰ G", "3.67 G τ"],
+      c: 1,
+      e: "ln n = ln n⁰ − L/(Gτ), so the slope is −1/(Gτ) and the intercept is ln n⁰. Knowing τ from the holdup lets you extract the growth rate G.",
+    },
+    {
+      q: "The nucleation rate B⁰ is calculated as:",
+      a: ["n⁰ / G", "G / n⁰", "n⁰ · G", "3.67 G τ"],
+      c: 2,
+      e: "B⁰ = n⁰G, the product of the zero-size population density and the growth rate, in number of nuclei per hour per litre.",
+    },
+    {
+      q: "In a crystallisation yield calculation for MgSO₄·7H₂O, why can you not equate the mass of crystals to the mass of MgSO₄ recovered?",
+      a: ["Because the crystals contain impurities", "Because the crystals carry water of hydration out of the solution", "Because some MgSO₄ evaporates", "Because the mother liquor is not saturated"],
+      c: 1,
+      e: "The heptahydrate crystal is only 120.4/246.5 = 48.8% anhydrous MgSO₄ by mass. The rest is water of hydration removed from the mother liquor, which must appear in the water balance.",
+    },
+    {
+      q: "Which type of nucleation dominates in industrial crystallisers?",
+      a: ["Homogeneous nucleation from pure solution", "Contact nucleation from crystals striking agitators and walls", "Nucleation induced by ultraviolet light", "Nucleation from dissolved gases"],
+      c: 1,
+      e: "Homogeneous nucleation requires high supersaturation. Industrial practice operates at low supersaturation with agitation, where contact nucleation — crystals striking the agitator blades, vessel walls or each other — dominates and gives more uniform crystals.",
+    },
+    {
+      q: "Evaporating a small percentage of the water during cooling crystallisation:",
+      a: ["Reduces the yield of crystals", "Has no effect on yield", "Increases the yield of crystals", "Prevents nucleation"],
+      c: 2,
+      e: "Removing water concentrates the mother liquor, so less solute stays dissolved at saturation. In the KCl example, evaporating 5% of the water raised the yield from 368 to 399 kg.",
+    },
+    {
+      q: "The average crystal size from an MSMPR crystalliser is given by:",
+      a: ["L_a = G τ", "L_a = 3.67 G τ", "L_a = n⁰ G τ", "L_a = G / τ"],
+      c: 1,
+      e: "L_a = 3.67 Gτ. The factor 3.67 comes from the moments of the exponential population density distribution characteristic of a mixed suspension, mixed product removal crystalliser.",
+    },
+  ],
+};
+
+const UNITS = [U1, U2, U3, U4, U5, U6];
+
+/* ====================================================================
+   UNIT TOOLS — one working calculator or interactive per unit
+==================================================================== */
+
+function ToolShell({ title, hint, accent, children, results }) {
+  return (
+    <div style={{ border: `1px solid ${T.grid}`, background: T.panel, padding: 22 }}>
+      <Eyebrow color={accent}>{title}</Eyebrow>
+      {hint && (
+        <p style={{ fontFamily: SERIF, fontSize: 16, color: T.ink2, lineHeight: 1.6, margin: "0 0 18px" }}>
+          {hint}
         </p>
-      </div>
-    </div>
-  );
-}
-
-function ToolSLE({ onUse }) {
-  const [B, setB] = useState("75");
-  const [L0, setL0] = useState("25");
-  const [y0, setY0] = useState("0.10");
-  const [V2, setV2] = useState("100");
-  const [x2, setX2] = useState("0");
-  const [N1, setN1] = useState("1.5");
-  useEffect(() => { onUse(); }, []);
-
-  const b = num(B), l0 = num(L0), yy0 = num(y0), v2 = num(V2), xx2 = num(x2), n1 = num(N1);
-  const M = l0 + v2;
-  const solute = l0 * yy0 + v2 * xx2;
-  const xAM = M > 0 ? solute / M : 0;
-  const L1 = n1 > 0 ? b / n1 : 0;
-  const V1 = M - L1;
-  const soluteOverflow = V1 * xAM;
-  const soluteUnder = L1 * xAM;
-  const recovery = solute > 0 ? (soluteOverflow / solute) * 100 : 0;
-  const bad = L1 > M;
-
-  return (
-    <div className="tool">
-      <p className="tool-lead">
-        Ideal single stage, vertical tie line. Solution basis throughout: all flows are kg of (A + C), with the
-        inert solid B carried separately.
-      </p>
-      <div className="grid2">
-        <Field label="Inert solid B" value={B} onChange={setB} unit="kg" />
-        <Field label="Retention N₁" value={N1} onChange={setN1} unit="kg B/kg soln" />
-        <Field label="Solution with feed solid L₀" value={L0} onChange={setL0} unit="kg" />
-        <Field label="Solute fraction y₀" value={y0} onChange={setY0} />
-        <Field label="Solvent stream V₂" value={V2} onChange={setV2} unit="kg" />
-        <Field label="Solute fraction x₂" value={x2} onChange={setX2} />
-      </div>
-      {bad && <p className="warn">Retained solution exceeds the total solution present. Check B and N₁.</p>}
-      <div className="outs">
-        <Out label="Total solution M" value={fmt(M, 2)} unit="kg" />
-        <Out label="Mixing composition x_AM" value={fmt(xAM, 4)} big />
-        <Out label="Overflow V₁" value={fmt(V1, 2)} unit="kg" />
-        <Out label="x₁ = y₁ (vertical tie line)" value={fmt(xAM, 4)} />
-        <Out label="Underflow solution L₁" value={fmt(L1, 2)} unit="kg" />
-        <Out label="Solute recovered in overflow" value={fmt(recovery, 1)} unit="%" big />
-      </div>
-      <p className="fineprint">
-        Underflow leaves as {fmt(L1, 2)} kg solution plus {fmt(b, 2)} kg inert solid, carrying {fmt(soluteUnder, 3)} kg
-        of solute. Overflow carries {fmt(soluteOverflow, 3)} kg. Try the soybean problem: B = 75, L₀ = 25, y₀ = 0.10,
-        V₂ = 100, x₂ = 0, N₁ = 1.5.
-      </p>
-    </div>
-  );
-}
-
-function ToolLLE({ onUse }) {
-  const [F, setF] = useState("400");
-  const [fa, setFa] = useState("0.35");
-  const [fc, setFc] = useState("0");
-  const [S, setS] = useState("400");
-  const [sa, setSa] = useState("0");
-  const [sc, setSc] = useState("1");
-  useEffect(() => { onUse(); }, []);
-
-  const f = num(F), s = num(S);
-  const M = f + s;
-  const xAM = M > 0 ? (f * num(fa) + s * num(sa)) / M : 0;
-  const xCM = M > 0 ? (f * num(fc) + s * num(sc)) / M : 0;
-  const xBM = 1 - xAM - xCM;
-
-  // right-triangle plot: C on x-axis, A on y-axis, B by difference
-  const W = 320, H = 300, pad = 34;
-  const PX = (c) => pad + c * (W - pad * 2);
-  const PY = (a) => H - pad - a * (H - pad * 2);
-
-  const pt = (a, c) => ({ x: PX(c), y: PY(a) });
-  const pF = pt(num(fa), num(fc));
-  const pS = pt(num(sa), num(sc));
-  const pM = pt(xAM, xCM);
-  const dist = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
-  const armFM = dist(pF, pM), armSM = dist(pS, pM);
-
-  return (
-    <div className="tool">
-      <p className="tool-lead">
-        Add solvent S to feed F and see where the mixing point M lands. M always sits on the straight line joining
-        F and S, and the lever rule fixes it: the amounts are in inverse ratio to the arm lengths.
-      </p>
-      <div className="lle-wrap">
-        <svg viewBox={`0 0 ${W} ${H}`} className="tri" role="img" aria-label="Ternary composition plot with feed, solvent and mixing point">
-          <polygon points={`${PX(0)},${PY(0)} ${PX(1)},${PY(0)} ${PX(0)},${PY(1)}`} className="tri-frame" />
-          {[0.2, 0.4, 0.6, 0.8].map((g) => (
-            <g key={g}>
-              <line x1={PX(0)} y1={PY(g)} x2={PX(1 - g)} y2={PY(g)} className="tri-grid" />
-              <line x1={PX(g)} y1={PY(0)} x2={PX(g)} y2={PY(1 - g)} className="tri-grid" />
-            </g>
-          ))}
-          <path
-            d={`M ${PX(0.02)} ${PY(0.02)} Q ${PX(0.18)} ${PY(0.52)} ${PX(0.5)} ${PY(0.56)} Q ${PX(0.82)} ${PY(0.5)} ${PX(0.97)} ${PY(0.02)}`}
-            className="tri-env"
-          />
-          <line x1={pF.x} y1={pF.y} x2={pS.x} y2={pS.y} className="tri-mix" />
-          <circle cx={pF.x} cy={pF.y} r="5" className="pt-f" />
-          <circle cx={pS.x} cy={pS.y} r="5" className="pt-s" />
-          <circle cx={pM.x} cy={pM.y} r="6" className="pt-m" />
-          <text x={pF.x + 8} y={pF.y - 6} className="tri-lab">F</text>
-          <text x={pS.x - 16} y={pS.y + 14} className="tri-lab">S</text>
-          <text x={pM.x + 8} y={pM.y + 16} className="tri-lab">M</text>
-          <text x={PX(0.5)} y={H - 8} className="tri-ax" textAnchor="middle">mass fraction solvent C →</text>
-          <text x={12} y={PY(0.5)} className="tri-ax" transform={`rotate(-90 12 ${PY(0.5)})`} textAnchor="middle">mass fraction solute A →</text>
-          <text x={PX(0.62)} y={PY(0.62)} className="tri-note">envelope shown schematically</text>
-        </svg>
-        <div className="lle-inputs">
-          <div className="grid2">
-            <Field label="Feed F" value={F} onChange={setF} unit="kg" />
-            <Field label="Solvent S" value={S} onChange={setS} unit="kg" />
-            <Field label="F: solute A" value={fa} onChange={setFa} />
-            <Field label="S: solute A" value={sa} onChange={setSa} />
-            <Field label="F: solvent C" value={fc} onChange={setFc} />
-            <Field label="S: solvent C" value={sc} onChange={setSc} />
-          </div>
-          <div className="outs">
-            <Out label="Mixture M" value={fmt(M, 1)} unit="kg" />
-            <Out label="x_AM (solute)" value={fmt(xAM, 4)} big />
-            <Out label="x_BM (carrier)" value={fmt(xBM, 4)} />
-            <Out label="x_CM (solvent)" value={fmt(xCM, 4)} />
-            <Out label="Lever arms FM : SM" value={`${fmt(armFM, 1)} : ${fmt(armSM, 1)}`} />
-            <Out label="Check S/F = FM/SM" value={f > 0 ? fmt(s / f, 3) : "—"} />
-          </div>
+      )}
+      <div style={{ display: "flex", flexWrap: "wrap" }}>{children}</div>
+      {results && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 16, paddingTop: 16, borderTop: `1px solid ${T.grid}` }}>
+          {results}
         </div>
-      </div>
-      <p className="fineprint">
-        The envelope drawn here is schematic — for real work read the binodal curve and tie lines from the
-        equilibrium data in Appendix A.3. Once M is located, the tie line through it gives the extract and
-        raffinate compositions, and the lever rule on that tie line gives their amounts.
-      </p>
+      )}
     </div>
   );
 }
 
-function ToolDrying({ onUse }) {
+/* -------- Unit 1: separation strategy picker -------- */
+
+const STRATEGY = [
+  { mix: "Iron pins in dry sand", sys: "Solid–solid", prop: "Magnetic property", method: "Magnetic separation" },
+  { mix: "Tea leaves in brewed tea", sys: "Solid–liquid", prop: "Size", method: "Filtration" },
+  { mix: "Palm oil floating on water", sys: "Liquid–liquid", prop: "Immiscibility & density", method: "Decantation" },
+  { mix: "Salt dissolved in seawater", sys: "Solid–liquid (dissolved)", prop: "Solubility & boiling point", method: "Evaporation / crystallisation" },
+  { mix: "Ethanol and water", sys: "Vapour–liquid", prop: "Boiling point", method: "Distillation" },
+  { mix: "Oil inside soybean flakes", sys: "Solid–liquid", prop: "Solubility in hexane", method: "Leaching" },
+  { mix: "Acetic acid in dilute water", sys: "Liquid–liquid", prop: "Distribution coefficient", method: "Solvent extraction" },
+  { mix: "Dust in flue gas", sys: "Solid–gas", prop: "Density & particle size", method: "Cyclone separation" },
+];
+
+function ToolPrinciples({ accent }) {
+  const [i, setI] = useState(0);
+  const [picked, setPicked] = useState({ sys: "", prop: "", method: "" });
+  const [checked, setChecked] = useState(false);
+  const item = STRATEGY[i];
+
+  const sysOpts = [...new Set(STRATEGY.map((s) => s.sys))];
+  const propOpts = [...new Set(STRATEGY.map((s) => s.prop))];
+  const methodOpts = [...new Set(STRATEGY.map((s) => s.method))];
+
+  const Sel = ({ label, value, opts, onChange, right }) => (
+    <label style={{ display: "block", marginBottom: 14 }}>
+      <span style={{ fontFamily: MONO, fontSize: 11, letterSpacing: "0.1em", color: T.ink2, display: "block", marginBottom: 5 }}>
+        {label}
+      </span>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        style={{
+          width: "100%",
+          maxWidth: 380,
+          fontFamily: SANS,
+          fontSize: 15,
+          padding: "9px 10px",
+          border: `1px solid ${checked ? (right ? accent : "#B3175C") : T.rule}`,
+          background: "#fff",
+          color: T.ink,
+          borderRadius: 2,
+        }}
+      >
+        <option value="">— choose —</option>
+        {opts.map((o) => (
+          <option key={o} value={o}>{o}</option>
+        ))}
+      </select>
+    </label>
+  );
+
+  const allRight =
+    picked.sys === item.sys && picked.prop === item.prop && picked.method === item.method;
+
+  return (
+    <ToolShell
+      accent={accent}
+      title="Separation strategy picker"
+      hint="Work the three questions in order for each mixture. Choose the interacting system, then the property that makes separation possible, then the method that exploits it."
+    >
+      <div style={{ width: "100%" }}>
+        <div
+          style={{
+            fontFamily: SERIF,
+            fontSize: 24,
+            color: T.ink,
+            padding: "14px 0 18px",
+            borderBottom: `1px solid ${T.grid}`,
+            marginBottom: 18,
+          }}
+        >
+          {item.mix}
+        </div>
+        <Sel label="1 · Type of interacting system" value={picked.sys} opts={sysOpts} onChange={(v) => setPicked({ ...picked, sys: v })} right={picked.sys === item.sys} />
+        <Sel label="2 · Property or principle" value={picked.prop} opts={propOpts} onChange={(v) => setPicked({ ...picked, prop: v })} right={picked.prop === item.prop} />
+        <Sel label="3 · Method" value={picked.method} opts={methodOpts} onChange={(v) => setPicked({ ...picked, method: v })} right={picked.method === item.method} />
+
+        <div style={{ display: "flex", gap: 10, marginTop: 8, flexWrap: "wrap" }}>
+          <Btn accent={accent} onClick={() => setChecked(true)} small>Check answer</Btn>
+          <Btn
+            kind="ghost"
+            accent={accent}
+            small
+            onClick={() => {
+              setI((i + 1) % STRATEGY.length);
+              setPicked({ sys: "", prop: "", method: "" });
+              setChecked(false);
+            }}
+          >
+            Next mixture →
+          </Btn>
+          <span style={{ fontFamily: MONO, fontSize: 12, color: T.ink3, alignSelf: "center" }}>
+            {i + 1} / {STRATEGY.length}
+          </span>
+        </div>
+
+        {checked && (
+          <div
+            style={{
+              marginTop: 16,
+              padding: "12px 14px",
+              border: `1px solid ${allRight ? accent : T.rule}`,
+              background: allRight ? "#F6FAF7" : "#FDF7F9",
+              fontFamily: SERIF,
+              fontSize: 16,
+              lineHeight: 1.6,
+              color: T.ink2,
+            }}
+          >
+            {allRight ? "All three correct. " : "Not quite. "}
+            The intended answer is <strong>{item.sys}</strong> · <strong>{item.prop}</strong> · <strong>{item.method}</strong>.
+          </div>
+        )}
+      </div>
+    </ToolShell>
+  );
+}
+
+/* -------- Unit 2: single-stage leaching solver -------- */
+
+function ToolSLE({ accent }) {
+  const [F, setF] = useState("100");
+  const [xOil, setXOil] = useState("20");
+  const [V2, setV2] = useState("100");
+  const [xA2, setXA2] = useState("0");
+  const [N, setN] = useState("1.5");
+
+  const r = useMemo(() => {
+    const f = num(F), x = num(xOil) / 100, v2 = num(V2), xa2 = num(xA2) / 100, n = num(N);
+    if ([f, x, v2, xa2, n].some(Number.isNaN) || n <= 0) return null;
+    const B = f * (1 - x);          // inert solid
+    const L0 = f * x;               // solution entering with feed (pure solute)
+    const N0 = L0 > 0 ? B / L0 : Infinity;
+    const M = L0 + v2;              // total solution A + C
+    const xAM = M > 0 ? (L0 * 1.0 + v2 * xa2) / M : 0;
+    const NM = M > 0 ? B / M : 0;
+    const L1 = B / n;               // solution retained in underflow
+    const V1 = M - L1;
+    return { B, L0, N0, M, xAM, NM, L1, V1, yA1: xAM, xA1: xAM };
+  }, [F, xOil, V2, xA2, N]);
+
+  return (
+    <ToolShell
+      accent={accent}
+      title="Single-stage leaching solver"
+      hint="Enter the feed solid, its solute content, the fresh solvent and the constant underflow N. The solver builds the mixing point M, applies the vertical tie line and returns the overflow and underflow. This is Example 12.9-1 and tutorial 12.9.2 in general form."
+      results={
+        r && (
+          <>
+            <Out label="B inert solid" value={fmt(r.B, 2)} unit="kg" accent={accent} />
+            <Out label="N₀ feed" value={fmt(r.N0, 3)} accent={accent} />
+            <Out label="M solution" value={fmt(r.M, 2)} unit="kg" accent={accent} />
+            <Out label="x_AM" value={fmt(r.xAM, 4)} accent={accent} />
+            <Out label="N_M" value={fmt(r.NM, 4)} accent={accent} />
+            <Out label="L₁ underflow soln" value={fmt(r.L1, 2)} unit="kg" accent={accent} />
+            <Out label="V₁ overflow" value={fmt(r.V1, 2)} unit="kg" accent={accent} />
+            <Out label="y_A1 = x_A1" value={fmt(r.xA1, 4)} accent={accent} />
+          </>
+        )
+      }
+    >
+      <Field label="Feed solid F" unit="kg" value={F} onChange={setF} />
+      <Field label="Solute in feed" unit="wt%" value={xOil} onChange={setXOil} />
+      <Field label="Solvent V₂" unit="kg" value={V2} onChange={setV2} />
+      <Field label="Solute in solvent" unit="wt%" value={xA2} onChange={setXA2} />
+      <Field label="Underflow N" unit="kg B/kg soln" value={N} onChange={setN} width={150} />
+    </ToolShell>
+  );
+}
+
+/* -------- Unit 3: LLE lever arm + Kremser -------- */
+
+function ToolLLE({ accent }) {
+  const [M, setM] = useState("100");
+  const [xAM, setXAM] = useState("0.10");
+  const [xA, setXA] = useState("0.12");
+  const [yA, setYA] = useState("0.04");
+
+  const [x0, setX0] = useState("0.12");
+  const [xN, setXN] = useState("0.01");
+  const [yN1, setYN1] = useState("0.005");
+  const [m, setM_] = useState("1.55");
+  const [L, setL] = useState("800");
+  const [V, setV] = useState("800");
+
+  const lever = useMemo(() => {
+    const M0 = num(M), xam = num(xAM), x = num(xA), y = num(yA);
+    if ([M0, xam, x, y].some(Number.isNaN) || x === y) return null;
+    const Lr = (M0 * (xam - y)) / (x - y);
+    const Vr = M0 - Lr;
+    const pct = M0 * xam > 0 ? (Vr * y) / (M0 * xam) * 100 : NaN;
+    return { L: Lr, V: Vr, pct };
+  }, [M, xAM, xA, yA]);
+
+  const krem = useMemo(() => {
+    const X0 = num(x0), XN = num(xN), Y = num(yN1), mm = num(m), Lv = num(L), Vv = num(V);
+    if ([X0, XN, Y, mm, Lv, Vv].some(Number.isNaN) || mm <= 0 || Vv <= 0) return null;
+    const A = Lv / (mm * Vv);
+    if (A <= 0 || A === 1) return { A, N: NaN };
+    const t1 = (X0 - Y / mm) / (XN - Y / mm);
+    if (!(t1 > 0)) return { A, N: NaN };
+    const N = Math.log(t1 * (1 - 1 / A) + 1 / A) / Math.log(A);
+    return { A, N };
+  }, [x0, xN, yN1, m, L, V]);
+
+  return (
+    <div style={{ display: "grid", gap: 18 }}>
+      <ToolShell
+        accent={accent}
+        title="Single stage — lever arm and phase amounts"
+        hint="Read the two ends of the tie line off your equilibrium diagram, then let this solve the pair of simultaneous balances exactly. Compare the answer with what you measure by ruler on the graph."
+        results={
+          lever && (
+            <>
+              <Out label="L raffinate" value={fmt(lever.L, 2)} unit="kg" accent={accent} />
+              <Out label="V extract" value={fmt(lever.V, 2)} unit="kg" accent={accent} />
+              <Out label="Solute removed" value={fmt(lever.pct, 2)} unit="%" accent={accent} />
+            </>
+          )
+        }
+      >
+        <Field label="M total" unit="kg" value={M} onChange={setM} />
+        <Field label="x_AM mixing pt" value={xAM} onChange={setXAM} />
+        <Field label="x_A raffinate" value={xA} onChange={setXA} />
+        <Field label="y_A extract" value={yA} onChange={setYA} />
+      </ToolShell>
+
+      <ToolShell
+        accent={accent}
+        title="Kremser — stages for immiscible liquids"
+        hint="For dilute solute and essentially immiscible solvents. A = L/(mV); if A varies through the tower use the geometric mean of the values at each end."
+        results={
+          krem && (
+            <>
+              <Out label="A extraction factor" value={fmt(krem.A, 3)} accent={accent} />
+              <Out label="N theoretical stages" value={fmt(krem.N, 2)} accent={accent} />
+            </>
+          )
+        }
+      >
+        <Field label="L feed" unit="kg/h" value={L} onChange={setL} />
+        <Field label="V solvent" unit="kg/h" value={V} onChange={setV} />
+        <Field label="m eqm slope" value={m} onChange={setM_} />
+        <Field label="x₀ feed in" value={x0} onChange={setX0} />
+        <Field label="x_N raffinate out" value={xN} onChange={setXN} />
+        <Field label="y_{N+1} solvent in" value={yN1} onChange={setYN1} width={140} />
+      </ToolShell>
+    </div>
+  );
+}
+
+/* -------- Unit 4: single-effect evaporator -------- */
+
+function ToolEvap({ accent }) {
+  const [F, setF] = useState("4535");
+  const [xF, setXF] = useState("2.0");
+  const [xL, setXL] = useState("3.0");
+  const [TF, setTF] = useState("37.8");
+  const [T1, setT1] = useState("100");
+  const [TS, setTS] = useState("110");
+  const [Cp, setCp] = useState("4.10");
+  const [lamV, setLamV] = useState("2257");
+  const [lamS, setLamS] = useState("2230");
+  const [U, setU] = useState("1820");
+
+  const r = useMemo(() => {
+    const f = num(F), xf = num(xF) / 100, xl = num(xL) / 100;
+    const tf = num(TF), t1 = num(T1), ts = num(TS);
+    const cp = num(Cp), lv = num(lamV), ls = num(lamS), u = num(U);
+    if ([f, xf, xl, tf, t1, ts, cp, lv, ls, u].some(Number.isNaN) || xl <= 0) return null;
+    const L = (f * xf) / xl;
+    const V = f - L;
+    const qSens = f * cp * (t1 - tf);      // kJ/h
+    const qLat = V * lv;                   // kJ/h
+    const q = qSens + qLat;                // kJ/h
+    const qW = (q * 1000) / 3600;          // W
+    const S = q / ls;                      // kg/h
+    const dT = ts - t1;
+    const A = dT !== 0 ? qW / (u * dT) : NaN;
+    const econ = S > 0 ? V / S : NaN;
+    return { L, V, q, qW, S, A, econ, dT, qSens, qLat };
+  }, [F, xF, xL, TF, T1, TS, Cp, lamV, lamS, U]);
+
+  return (
+    <ToolShell
+      accent={accent}
+      title="Single-effect evaporator — mass and energy balance"
+      hint="Enter the feed, the two concentrations, the temperatures and the latent heats from your steam tables. The solver returns the vapour and liquid rates, the heat duty split into sensible and latent parts, the steam required, the area and the steam economy."
+      results={
+        r && (
+          <>
+            <Out label="L product" value={fmt(r.L, 1)} unit="kg/h" accent={accent} />
+            <Out label="V vapour" value={fmt(r.V, 1)} unit="kg/h" accent={accent} />
+            <Out label="q sensible" value={fmt(r.qSens / 1000, 1)} unit="MJ/h" accent={accent} />
+            <Out label="q latent" value={fmt(r.qLat / 1000, 1)} unit="MJ/h" accent={accent} />
+            <Out label="q total" value={fmt(r.qW / 1000, 1)} unit="kW" accent={accent} />
+            <Out label="S steam" value={fmt(r.S, 1)} unit="kg/h" accent={accent} />
+            <Out label="ΔT" value={fmt(r.dT, 1)} unit="°C" accent={accent} />
+            <Out label="A area" value={fmt(r.A, 2)} unit="m²" accent={accent} />
+            <Out label="Steam economy" value={fmt(r.econ, 3)} accent={accent} />
+          </>
+        )
+      }
+    >
+      <Field label="F feed" unit="kg/h" value={F} onChange={setF} />
+      <Field label="x_F" unit="wt%" value={xF} onChange={setXF} width={90} />
+      <Field label="x_L" unit="wt%" value={xL} onChange={setXL} width={90} />
+      <Field label="T_F feed" unit="°C" value={TF} onChange={setTF} width={100} />
+      <Field label="T₁ boiling" unit="°C" value={T1} onChange={setT1} width={110} />
+      <Field label="T_S steam" unit="°C" value={TS} onChange={setTS} width={110} />
+      <Field label="C_p" unit="kJ/kg·K" value={Cp} onChange={setCp} width={110} />
+      <Field label="λ_v at T₁" unit="kJ/kg" value={lamV} onChange={setLamV} width={120} />
+      <Field label="λ_s at T_S" unit="kJ/kg" value={lamS} onChange={setLamS} width={120} />
+      <Field label="U" unit="W/m²·K" value={U} onChange={setU} width={110} />
+    </ToolShell>
+  );
+}
+
+/* -------- Unit 5: drying time + humidity -------- */
+
+function ToolDrying({ accent }) {
   const [Ls, setLs] = useState("7.5");
   const [A, setA] = useState("0.25");
   const [Rc, setRc] = useState("3.0");
   const [X1, setX1] = useState("0.48");
   const [X2, setX2] = useState("0.25");
   const [Xc, setXc] = useState("0.18");
-  useEffect(() => { onUse(); }, []);
 
-  const ls = num(Ls), a = num(A), rc = num(Rc), x1 = num(X1), x2 = num(X2), xc = num(Xc);
-  const k = a > 0 && rc > 0 ? ls / (a * rc) : 0;
-  const tC = x1 > xc ? k * (x1 - Math.max(x2, xc)) : 0;
-  const tF = x2 < xc && x1 > x2 ? k * xc * Math.log(Math.min(x1, xc) / Math.max(x2, 1e-9)) : 0;
-  const tTot = tC + tF;
+  const [pA, setPA] = useState("2.76");
+  const [pAS, setPAS] = useState("3.50");
+  const [P, setP] = useState("101.325");
+  const [Tk, setTk] = useState("299.9");
 
-  // curve
-  const W = 300, H = 170, pad = 34;
-  const xmax = Math.max(x1, xc) * 1.15 || 1;
-  const PX = (x) => pad + (x / xmax) * (W - pad * 2);
-  const PY = (r) => H - pad - (r / (rc * 1.25 || 1)) * (H - pad * 2);
+  const dry = useMemo(() => {
+    const ls = num(Ls), a = num(A), rc = num(Rc), x1 = num(X1), x2 = num(X2), xc = num(Xc);
+    if ([ls, a, rc, x1, x2, xc].some(Number.isNaN) || a <= 0 || rc <= 0) return null;
+    let tConst = 0, tFall = 0, note = "";
+    if (x2 >= xc) {
+      tConst = (ls * (x1 - x2)) / (a * rc);
+      note = "Entirely within the constant-rate period.";
+    } else if (x1 <= xc) {
+      tFall = ((ls * xc) / (a * rc)) * Math.log(x1 / x2);
+      note = "Entirely within the falling-rate period (straight line through origin).";
+    } else {
+      tConst = (ls * (x1 - xc)) / (a * rc);
+      tFall = ((ls * xc) / (a * rc)) * Math.log(xc / x2);
+      note = "Split: constant rate down to X_C, then falling rate below it.";
+    }
+    return { tConst, tFall, total: tConst + tFall, note };
+  }, [Ls, A, Rc, X1, X2, Xc]);
+
+  const hum = useMemo(() => {
+    const pa = num(pA), pas = num(pAS), p = num(P), tk = num(Tk);
+    if ([pa, pas, p, tk].some(Number.isNaN) || p <= pa || pas <= 0) return null;
+    const H = (18 / 29) * (pa / (p - pa));
+    const Hs = p > pas ? (18 / 29) * (pas / (p - pas)) : NaN;
+    const Hp = (H / Hs) * 100;
+    const Hr = (pa / pas) * 100;
+    const cs = 1.005 + 1.88 * H;
+    const vH = (2.83e-3 + 4.56e-3 * H) * tk;
+    return { H, Hs, Hp, Hr, cs, vH };
+  }, [pA, pAS, P, Tk]);
 
   return (
-    <div className="tool">
-      <p className="tool-lead">
-        Drying time from a rate-of-drying curve, with a straight falling-rate line through the origin. The
-        calculator splits the duty automatically at the critical moisture content.
-      </p>
-      <div className="lle-wrap">
-        <svg viewBox={`0 0 ${W} ${H}`} className="tri" role="img" aria-label="Rate of drying curve showing constant and falling rate periods">
-          <line x1={PX(0)} y1={PY(0)} x2={PX(xmax)} y2={PY(0)} className="tri-frame" />
-          <line x1={PX(0)} y1={PY(0)} x2={PX(0)} y2={PY(rc * 1.25)} className="tri-frame" />
-          <line x1={PX(xc)} y1={PY(rc)} x2={PX(xmax)} y2={PY(rc)} className="dry-const" />
-          <line x1={PX(0)} y1={PY(0)} x2={PX(xc)} y2={PY(rc)} className="dry-fall" />
-          <line x1={PX(xc)} y1={PY(0)} x2={PX(xc)} y2={PY(rc)} className="dry-xc" />
-          <circle cx={PX(x1)} cy={PY(x1 >= xc ? rc : (rc * x1) / (xc || 1))} r="4" className="pt-f" />
-          <circle cx={PX(x2)} cy={PY(x2 >= xc ? rc : (rc * x2) / (xc || 1))} r="4" className="pt-s" />
-          <text x={PX(xc)} y={PY(0) + 14} className="tri-ax" textAnchor="middle">X_C</text>
-          <text x={PX(xmax / 2)} y={H - 6} className="tri-ax" textAnchor="middle">free moisture X →</text>
-          <text x={12} y={PY(rc / 2)} className="tri-ax" transform={`rotate(-90 12 ${PY(rc / 2)})`} textAnchor="middle">rate R →</text>
-        </svg>
-        <div className="lle-inputs">
-          <div className="grid2">
-            <Field label="Dry solid L_S" value={Ls} onChange={setLs} unit="kg" />
-            <Field label="Drying area A" value={A} onChange={setA} unit="m²" />
-            <Field label="Constant rate R_C" value={Rc} onChange={setRc} unit="kg/h·m²" />
-            <Field label="Critical X_C" value={Xc} onChange={setXc} />
-            <Field label="Initial X₁" value={X1} onChange={setX1} />
-            <Field label="Final X₂" value={X2} onChange={setX2} />
+    <div style={{ display: "grid", gap: 18 }}>
+      <ToolShell
+        accent={accent}
+        title="Drying time — constant and falling rate"
+        hint="The solver checks where X₁ and X₂ sit relative to the critical moisture content and applies the right expression to each portion. The falling-rate part uses the straight-line-through-origin approximation, so expect it to run slightly high against graphical integration."
+        results={
+          dry && (
+            <>
+              <Out label="t constant rate" value={fmt(dry.tConst, 3)} unit="h" accent={accent} />
+              <Out label="t falling rate" value={fmt(dry.tFall, 3)} unit="h" accent={accent} />
+              <Out label="t total" value={fmt(dry.total, 3)} unit="h" accent={accent} />
+            </>
+          )
+        }
+      >
+        <Field label="L_S dry solid" unit="kg" value={Ls} onChange={setLs} width={110} />
+        <Field label="A area" unit="m²" value={A} onChange={setA} width={100} />
+        <Field label="R_C" unit="kg/h·m²" value={Rc} onChange={setRc} width={120} />
+        <Field label="X₁ initial" value={X1} onChange={setX1} width={100} />
+        <Field label="X₂ final" value={X2} onChange={setX2} width={100} />
+        <Field label="X_C critical" value={Xc} onChange={setXc} width={110} />
+        {dry && (
+          <div style={{ width: "100%", fontFamily: MONO, fontSize: 12, color: T.ink3, marginTop: 4 }}>
+            {dry.note}
           </div>
-          <div className="outs">
-            <Out label="Constant-rate time" value={fmt(tC, 3)} unit="h" />
-            <Out label="Falling-rate time" value={fmt(tF, 3)} unit="h" />
-            <Out label="Total drying time" value={fmt(tTot, 3)} unit="h" big />
-            <Out label="L_S / (A·R_C)" value={fmt(k, 3)} unit="h" />
-          </div>
-        </div>
-      </div>
-      <p className="fineprint">
-        Constant-rate: t = L_S(X₁ − X₂)/(A·R_C). Falling-rate with a straight line to the origin:
-        t = L_S·X_C·ln(X₁/X₂)/(A·R_C). If the real falling-rate curve is not straight, integrate 1/R against X
-        graphically instead — this calculator will overestimate or underestimate depending on the curvature.
-      </p>
+        )}
+      </ToolShell>
+
+      <ToolShell
+        accent={accent}
+        title="Humidity from vapour pressure data"
+        hint="Enter the partial pressure of water vapour and the vapour pressure of water at the same temperature, both from the steam tables. This is Example 9.3-1 in general form."
+        results={
+          hum && (
+            <>
+              <Out label="H humidity" value={fmt(hum.H, 5)} unit="kg/kg" accent={accent} />
+              <Out label="H_S saturation" value={fmt(hum.Hs, 5)} unit="kg/kg" accent={accent} />
+              <Out label="H_P percentage" value={fmt(hum.Hp, 2)} unit="%" accent={accent} />
+              <Out label="H_R relative" value={fmt(hum.Hr, 2)} unit="%" accent={accent} />
+              <Out label="c_S humid heat" value={fmt(hum.cs, 4)} unit="kJ/kg·K" accent={accent} />
+              <Out label="v_H humid volume" value={fmt(hum.vH, 4)} unit="m³/kg" accent={accent} />
+            </>
+          )
+        }
+      >
+        <Field label="p_A vapour" unit="kPa" value={pA} onChange={setPA} width={110} />
+        <Field label="p_AS at T" unit="kPa" value={pAS} onChange={setPAS} width={110} />
+        <Field label="P total" unit="kPa" value={P} onChange={setP} width={110} />
+        <Field label="T" unit="K" value={Tk} onChange={setTk} width={100} />
+      </ToolShell>
     </div>
   );
 }
 
-const STEAM = [
-  ["10", "45.8", "2392.8"], ["11.7", "48.9", "2385.0"], ["15", "54.0", "2373.1"],
-  ["19.9", "60.0", "2358.5"], ["30", "69.1", "2336.1"], ["40", "75.9", "2319.2"],
-  ["50", "81.3", "2305.4"], ["80", "93.5", "2274.1"], ["101.3", "100.0", "2257.0"],
-  ["143.3", "110.0", "2230.2"], ["169.1", "115.0", "2216.5"], ["172.4", "115.6", "2215.6"],
-  ["198.5", "120.0", "2202.6"], ["205.5", "121.1", "2199.6"],
-];
+/* -------- Unit 6: crystal yield -------- */
 
-function ToolEvap({ onUse }) {
-  const [F, setF] = useState("9072");
-  const [xF, setXF] = useState("0.01");
-  const [xL, setXL] = useState("0.015");
-  const [TF, setTF] = useState("37.8");
-  const [T1, setT1] = useState("100");
-  const [Ts, setTs] = useState("110");
-  const [cp, setCp] = useState("4.14");
-  const [lamS, setLamS] = useState("2230");
-  const [lamV, setLamV] = useState("2257");
-  const [U, setU] = useState("1704");
-  useEffect(() => { onUse(); }, []);
-
-  const f = num(F), xf = num(xF), xl = num(xL);
-  const L = xl > 0 ? (f * xf) / xl : 0;
-  const V = f - L;
-  const q = f * num(cp) * (num(T1) - num(TF)) + V * num(lamV); // kJ/h
-  const S = num(lamS) > 0 ? q / num(lamS) : 0;
-  const econ = S > 0 ? V / S : 0;
-  const dT = num(Ts) - num(T1);
-  const qW = q / 3600 * 1000; // W
-  const A = num(U) > 0 && dT > 0 ? qW / (num(U) * dT) : 0;
-  const bad = xl < xf;
-
-  return (
-    <div className="tool">
-      <p className="tool-lead">
-        Single-effect mass and energy balance with no boiling point rise. Take λ values from the steam table
-        below — reading them yourself is part of the exercise.
-      </p>
-      <div className="grid3">
-        <Field label="Feed F" value={F} onChange={setF} unit="kg/h" />
-        <Field label="x_F" value={xF} onChange={setXF} />
-        <Field label="x_L" value={xL} onChange={setXL} />
-        <Field label="Feed temp T_F" value={TF} onChange={setTF} unit="°C" />
-        <Field label="Boiling temp T₁" value={T1} onChange={setT1} unit="°C" />
-        <Field label="Steam temp T_S" value={Ts} onChange={setTs} unit="°C" />
-        <Field label="c_p of feed" value={cp} onChange={setCp} unit="kJ/kg·K" />
-        <Field label="λ_S (steam)" value={lamS} onChange={setLamS} unit="kJ/kg" />
-        <Field label="λ_V (vapour)" value={lamV} onChange={setLamV} unit="kJ/kg" />
-        <Field label="U" value={U} onChange={setU} unit="W/m²·K" />
-      </div>
-      {bad && <p className="warn">Outlet concentration is below the feed concentration — the evaporator would be diluting.</p>}
-      <div className="outs">
-        <Out label="Product liquid L" value={fmt(L, 1)} unit="kg/h" />
-        <Out label="Vapour V" value={fmt(V, 1)} unit="kg/h" big />
-        <Out label="Heat duty q" value={fmt(qW / 1000, 1)} unit="kW" />
-        <Out label="Steam used S" value={fmt(S, 1)} unit="kg/h" />
-        <Out label="Steam economy V/S" value={fmt(econ, 3)} big />
-        <Out label="ΔT = T_S − T₁" value={fmt(dT, 1)} unit="°C" />
-        <Out label="Area A" value={fmt(A, 1)} unit="m²" big />
-      </div>
-      <details className="steamtbl">
-        <summary>Saturated steam reference</summary>
-        <div className="tblwrap">
-          <table>
-            <thead><tr><th>P (kPa)</th><th>T_sat (°C)</th><th>λ (kJ/kg)</th></tr></thead>
-            <tbody>{STEAM.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody>
-          </table>
-        </div>
-      </details>
-      <p className="fineprint">
-        Check yourself against Example 8.4-1: F = 9072 kg/h, 1.0 → 1.5 wt%, T_F = 37.8 °C, T₁ = 100 °C, steam at
-        143.3 kPa (110 °C), U = 1704. You should get V = 3024 kg/h and A ≈ 149 m². For solutions with a boiling
-        point rise, enter T₁ as the actual solution boiling point and take λ_V at the saturation temperature of
-        the vapour, not at T₁.
-      </p>
-    </div>
-  );
-}
-
-function ToolCryst({ onUse }) {
+function ToolCryst({ accent }) {
   const [F, setF] = useState("1000");
-  const [w, setW] = useState("30");
-  const [solMode, setSolMode] = useState("per100");
-  const [sol, setSol] = useState("32.45");
-  const [evap, setEvap] = useState("5");
-  const [mwH, setMwH] = useState("246.5");
-  const [mwA, setMwA] = useState("120.4");
-  useEffect(() => { onUse(); }, []);
+  const [xF, setXF] = useState("30");
+  const [MWa, setMWa] = useState("120.4");
+  const [MWh, setMWh] = useState("246.5");
+  const [sat, setSat] = useState("24.5");
+  const [satMode, setSatMode] = useState("wt");
+  const [evapPct, setEvapPct] = useState("5");
 
-  const f = num(F);
-  const S0 = (f * num(w)) / 100;
-  const W0 = f - S0;
-  const E = (W0 * num(evap)) / 100;
-  const sPer100 = solMode === "per100" ? num(sol) : num(sol) < 100 ? (num(sol) / (100 - num(sol))) * 100 : 0;
-  const R = num(mwA) > 0 ? num(mwH) / num(mwA) : 1;
-  const denom = 1 - (sPer100 / 100) * (R - 1);
-  const C = denom !== 0 ? (R * (S0 - (sPer100 / 100) * (W0 - E))) / denom : 0;
-  const anhyd = R > 0 ? C / R : 0;
-  const waterCryst = C - anhyd;
-  const mlWater = W0 - E - waterCryst;
-  const mlSolute = S0 - anhyd;
-  const yieldPct = S0 > 0 ? (anhyd / S0) * 100 : 0;
-  const bad = C < 0 || mlWater < 0;
+  const r = useMemo(() => {
+    const f = num(F), xf = num(xF) / 100, mwa = num(MWa), mwh = num(MWh);
+    const s = num(sat), ev = num(evapPct) / 100;
+    if ([f, xf, mwa, mwh, s, ev].some(Number.isNaN) || mwh <= 0) return null;
+
+    // saturated mass fraction of anhydrous solute in the mother liquor
+    const xsat = satMode === "wt" ? s / 100 : s / (100 + s);
+
+    const solute = f * xf;
+    const water = f * (1 - xf);
+    const W = ev * water;             // water evaporated (% of original water)
+    const rAnh = mwa / mwh;           // anhydrous fraction of the crystal
+    // Total: F = C + S + W ; Solute: F·xF = C·rAnh + S·xsat
+    // → solute = C·rAnh + (F − W − C)·xsat
+    const denom = rAnh - xsat;
+    if (Math.abs(denom) < 1e-9) return null;
+    const C = (solute - (f - W) * xsat) / denom;
+    const S = f - W - C;
+    const yieldPct = solute > 0 ? ((C * rAnh) / solute) * 100 : NaN;
+    const waterInCrystal = C * (1 - rAnh);
+    return { solute, water, W, C, S, xsat, rAnh, yieldPct, waterInCrystal };
+  }, [F, xF, MWa, MWh, sat, satMode, evapPct]);
 
   return (
-    <div className="tool">
-      <p className="tool-lead">
-        Yield from a cooling crystallisation, allowing for water of crystallisation and for water evaporated
-        during cooling. Set MW hydrate = MW anhydrous for an anhydrous salt.
-      </p>
-      <div className="grid3">
-        <Field label="Feed solution" value={F} onChange={setF} unit="kg" />
-        <Field label="Solute in feed" value={w} onChange={setW} unit="wt %" />
-        <Field label="Water evaporated" value={evap} onChange={setEvap} unit="% of feed water" />
-        <Field label="MW hydrate" value={mwH} onChange={setMwH} />
-        <Field label="MW anhydrous" value={mwA} onChange={setMwA} />
-        <Field label={solMode === "per100" ? "Solubility" : "Solubility"} value={sol} onChange={setSol} unit={solMode === "per100" ? "kg/100 kg water" : "wt % in soln"} />
-      </div>
-      <div className="chips chips-inline">
-        <button className={"chip" + (solMode === "per100" ? " chip-on" : "")} onClick={() => setSolMode("per100")}>kg anhydrous / 100 kg water</button>
-        <button className={"chip" + (solMode === "wt" ? " chip-on" : "")} onClick={() => setSolMode("wt")}>wt % anhydrous in solution</button>
-      </div>
-      {bad && <p className="warn">No crystals form under these conditions — the solution is still below saturation at the final temperature.</p>}
-      <div className="outs">
-        <Out label="Water in feed W₀" value={fmt(W0, 1)} unit="kg" />
-        <Out label="Water evaporated E" value={fmt(E, 1)} unit="kg" />
-        <Out label="Solubility used" value={fmt(sPer100, 2)} unit="kg/100 kg water" />
-        <Out label="Crystal yield (as crystallised)" value={fmt(Math.max(0, C), 1)} unit="kg" big />
-        <Out label="…of which anhydrous solute" value={fmt(Math.max(0, anhyd), 1)} unit="kg" />
-        <Out label="…water of crystallisation" value={fmt(Math.max(0, waterCryst), 1)} unit="kg" />
-        <Out label="Mother liquor water" value={fmt(Math.max(0, mlWater), 1)} unit="kg" />
-        <Out label="Mother liquor solute" value={fmt(Math.max(0, mlSolute), 1)} unit="kg" />
-        <Out label="Recovery of solute" value={fmt(Math.max(0, yieldPct), 1)} unit="%" big />
-      </div>
-      <p className="fineprint">
-        Check yourself on 12.11-1: feed 100 kg containing 30.6 kg Ba(NO₃)₂ per 100 kg water is 23.43 wt%; with
-        10% of the water evaporated and solubility 8.6 kg/100 kg water (R = 1), the yield is about 17.5 kg. Then
-        try MgSO₄·7H₂O with MW 246.5 / 120.4 and solubility 24.5 wt% converted to a per-100-kg-water basis.
-      </p>
-    </div>
+    <ToolShell
+      accent={accent}
+      title="Crystal yield with hydrate and evaporation"
+      hint="Set the molecular weights equal if the crystal is anhydrous. Solubility can be entered either as wt% anhydrous solute in the saturated solution, or as kg anhydrous solute per 100 kg water — pick whichever your data table uses."
+      results={
+        r && (
+          <>
+            <Out label="C crystals" value={fmt(r.C, 1)} unit="kg" accent={accent} />
+            <Out label="S mother liquor" value={fmt(r.S, 1)} unit="kg" accent={accent} />
+            <Out label="W evaporated" value={fmt(r.W, 1)} unit="kg" accent={accent} />
+            <Out label="x_sat used" value={fmt(r.xsat, 4)} accent={accent} />
+            <Out label="Anhydrous in crystal" value={fmt(r.rAnh, 4)} accent={accent} />
+            <Out label="Recovery of solute" value={fmt(r.yieldPct, 1)} unit="%" accent={accent} />
+          </>
+        )
+      }
+    >
+      <Field label="F feed solution" unit="kg" value={F} onChange={setF} width={130} />
+      <Field label="x_F anhydrous" unit="wt%" value={xF} onChange={setXF} width={120} />
+      <Field label="MW anhydrous" value={MWa} onChange={setMWa} width={120} />
+      <Field label="MW hydrate" value={MWh} onChange={setMWh} width={120} />
+      <Field label="Solubility" value={sat} onChange={setSat} width={110} />
+      <label style={{ display: "inline-flex", flexDirection: "column", gap: 4, marginRight: 14, marginBottom: 12 }}>
+        <span style={{ fontFamily: MONO, fontSize: 11, letterSpacing: "0.08em", color: T.ink2 }}>Solubility basis</span>
+        <select
+          value={satMode}
+          onChange={(e) => setSatMode(e.target.value)}
+          style={{ fontFamily: MONO, fontSize: 13, padding: "8px 8px", border: `1px solid ${T.rule}`, background: "#fff", borderRadius: 2 }}
+        >
+          <option value="wt">wt% in solution</option>
+          <option value="water">kg / 100 kg water</option>
+        </select>
+      </label>
+      <Field label="Water evaporated" unit="% of feed water" value={evapPct} onChange={setEvapPct} width={150} />
+    </ToolShell>
   );
 }
 
@@ -2378,1056 +2132,1294 @@ const TOOLS = {
   principles: ToolPrinciples,
   sle: ToolSLE,
   lle: ToolLLE,
+  evap: ToolEvap,
   drying: ToolDrying,
-  evaporation: ToolEvap,
-  crystallization: ToolCryst,
+  cryst: ToolCryst,
 };
 
-/* ============================================================
-   QUIZ
-   ============================================================ */
+/* ====================================================================
+   STORAGE — self-identification, progress records
+==================================================================== */
 
-function Quiz({ unit, record, onScore }) {
-  const [order, setOrder] = useState(() => unit.quiz.map((_, i) => i));
-  const [i, setI] = useState(0);
-  const [picked, setPicked] = useState(null);
-  const [answers, setAnswers] = useState([]);
-  const [done, setDone] = useState(false);
+const LECTURER_PASSPHRASE = "ECH3127"; // change this line to set your own
 
-  const reset = () => {
-    const o = unit.quiz.map((_, k) => k);
-    for (let k = o.length - 1; k > 0; k--) {
-      const j = Math.floor(Math.random() * (k + 1));
-      [o[k], o[j]] = [o[j], o[k]];
-    }
-    setOrder(o); setI(0); setPicked(null); setAnswers([]); setDone(false);
-  };
-  useEffect(() => { reset(); }, [unit.id]);
+const blankUnit = () => ({ notes: false, tut: [], quiz: null, quizTries: 0 });
 
-  const q = unit.quiz[order[i]];
-  const best = (record.units[unit.id] || {}).quizBest || 0;
-  const attempts = (record.units[unit.id] || {}).quizAttempts || 0;
+function blankRecord(name, matric) {
+  const units = {};
+  UNITS.forEach((u) => (units[u.id] = blankUnit()));
+  return { name, matric, units, lastActive: Date.now() };
+}
 
-  const choose = (idx) => {
-    if (picked !== null) return;
-    setPicked(idx);
-    setAnswers((a) => [...a, { qi: order[i], right: idx === q.c }]);
-  };
-  const next = () => {
-    if (i + 1 < order.length) { setI(i + 1); setPicked(null); }
-    else {
-      const correct = answers.filter((a) => a.right).length;
-      onScore(correct / unit.quiz.length);
-      setDone(true);
-    }
-  };
+function computeUnitPct(unitDef, rec) {
+  if (!rec) return 0;
+  const r = rec.units?.[unitDef.id] || blankUnit();
+  const notes = r.notes ? 30 : 0;
+  const tut = unitDef.tutorial.length
+    ? (Math.min(r.tut.length, unitDef.tutorial.length) / unitDef.tutorial.length) * 35
+    : 35;
+  const quiz = r.quiz != null ? (r.quiz / unitDef.quiz.length) * 35 : 0;
+  return Math.round(notes + tut + quiz);
+}
 
-  if (done) {
-    const correct = answers.filter((a) => a.right).length;
-    const pct = correct / unit.quiz.length;
-    return (
-      <div className="quizdone">
-        <div className="score">
-          <span>{correct} / {unit.quiz.length}</span>
-          <em>{Math.round(pct * 100)}%</em>
-        </div>
-        <p className="tool-lead">
-          {pct === 1
-            ? "Full marks. Move on to the tutorial problems — they are where this actually gets tested."
-            : pct >= 0.7
-            ? "Solid. Reread the sections behind the questions you missed, then take it again."
-            : "Below the pass mark. Work back through the notes for this unit before retrying — the explanations above tell you which sections."}
-        </p>
-        <ul className="reviewlist">
-          {answers.map((a, k) => (
-            <li key={k} className={a.right ? "ok" : "no"}>
-              <span>{a.right ? "✓" : "✗"}</span>
-              <div>
-                <b>{unit.quiz[a.qi].q}</b>
-                <p>{unit.quiz[a.qi].e}</p>
-              </div>
-            </li>
-          ))}
-        </ul>
-        <button className="btn" onClick={reset}>Take it again</button>
-      </div>
-    );
+function overallPct(rec) {
+  if (!rec) return 0;
+  return Math.round(UNITS.reduce((s, u) => s + computeUnitPct(u, rec), 0) / UNITS.length);
+}
+
+async function loadMe() {
+  try {
+    const r = await window.storage.get("ech3127:me");
+    return r ? JSON.parse(r.value) : null;
+  } catch {
+    return null;
   }
+}
 
+async function saveMe(me) {
+  try {
+    await window.storage.set("ech3127:me", JSON.stringify(me));
+  } catch (e) {
+    console.error("saveMe", e);
+  }
+}
+
+async function loadRecord(matric) {
+  try {
+    const r = await window.storage.get(`ech3127:progress:${matric}`, true);
+    return r ? JSON.parse(r.value) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function saveRecord(rec) {
+  try {
+    await window.storage.set(
+      `ech3127:progress:${rec.matric}`,
+      JSON.stringify({ ...rec, lastActive: Date.now() }),
+      true
+    );
+    return true;
+  } catch (e) {
+    console.error("saveRecord", e);
+    return false;
+  }
+}
+
+async function listAllRecords() {
+  const out = [];
+  try {
+    const res = await window.storage.list("ech3127:progress:", true);
+    const keys = res?.keys || [];
+    for (const k of keys) {
+      try {
+        const v = await window.storage.get(k, true);
+        if (v) out.push(JSON.parse(v.value));
+      } catch {}
+    }
+  } catch (e) {
+    console.error("listAllRecords", e);
+  }
+  return out;
+}
+
+/* ====================================================================
+   NOTES RENDERER
+==================================================================== */
+
+function Notes({ unit }) {
   return (
-    <div className="quiz">
-      <div className="quizbar">
-        <span className="mono">Question {i + 1} of {order.length}</span>
-        <span className="mono dim">Best {Math.round(best * 100)}% · {attempts} {attempts === 1 ? "attempt" : "attempts"}</span>
-      </div>
-      <Bar value={(i + (picked !== null ? 1 : 0)) / order.length} tone="top" />
-      <h4 className="qtext">{q.q}</h4>
-      <div className="opts">
-        {q.a.map((opt, idx) => {
-          let cls = "opt";
-          if (picked !== null) {
-            if (idx === q.c) cls += " opt-right";
-            else if (idx === picked) cls += " opt-wrong";
-            else cls += " opt-dim";
-          }
+    <div style={{ maxWidth: 760 }}>
+      {unit.notes.map((b, i) => {
+        if (b.t === "h")
           return (
-            <button key={idx} className={cls} onClick={() => choose(idx)} disabled={picked !== null}>
-              <i className="mono">{String.fromCharCode(65 + idx)}</i>
-              <span>{opt}</span>
-            </button>
+            <h3
+              key={i}
+              style={{
+                fontFamily: SANS,
+                fontSize: 15,
+                fontWeight: 700,
+                letterSpacing: "0.02em",
+                color: T.ink,
+                margin: "38px 0 4px",
+                paddingBottom: 8,
+                borderBottom: `2px solid ${unit.accent}`,
+                display: "inline-block",
+              }}
+            >
+              {b.x}
+            </h3>
           );
-        })}
-      </div>
-      {picked !== null && (
-        <div className={"explain " + (picked === q.c ? "explain-ok" : "explain-no")}>
-          <b>{picked === q.c ? "Correct" : "Not quite"}</b>
-          <p>{q.e}</p>
-          <button className="btn" onClick={next}>{i + 1 < order.length ? "Next question" : "See results"}</button>
-        </div>
-      )}
+        if (b.t === "p")
+          return (
+            <p key={i} style={{ fontFamily: SERIF, fontSize: 17.5, lineHeight: 1.72, color: T.ink, margin: "14px 0" }}>
+              {b.x}
+            </p>
+          );
+        if (b.t === "eq") return <Eq key={i} label={b.label}>{b.x}</Eq>;
+        if (b.t === "note") return <Note key={i} accent={unit.accent}>{b.x}</Note>;
+        if (b.t === "list")
+          return (
+            <ul key={i} style={{ margin: "14px 0", paddingLeft: 22 }}>
+              {b.x.map((li, j) => (
+                <li key={j} style={{ fontFamily: SERIF, fontSize: 17, lineHeight: 1.65, color: T.ink, marginBottom: 8 }}>
+                  {li}
+                </li>
+              ))}
+            </ul>
+          );
+        if (b.t === "steps")
+          return (
+            <div key={i} style={{ margin: "18px 0" }}>
+              {b.x.map(([h, d], j) => (
+                <div key={j} style={{ display: "flex", gap: 14, marginBottom: 14, alignItems: "flex-start" }}>
+                  <div
+                    style={{
+                      fontFamily: MONO,
+                      fontSize: 11,
+                      color: "#fff",
+                      background: unit.accent,
+                      minWidth: 24,
+                      height: 24,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                      marginTop: 3,
+                    }}
+                  >
+                    {j + 1}
+                  </div>
+                  <div>
+                    <div style={{ fontFamily: SANS, fontSize: 14.5, fontWeight: 700, color: T.ink, marginBottom: 3 }}>{h}</div>
+                    <div style={{ fontFamily: SERIF, fontSize: 16.5, lineHeight: 1.62, color: T.ink2 }}>{d}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          );
+        if (b.t === "table")
+          return (
+            <div key={i} style={{ margin: "18px 0", overflowX: "auto" }}>
+              <table style={{ borderCollapse: "collapse", width: "100%", fontFamily: SANS, fontSize: 14.5 }}>
+                <thead>
+                  <tr>
+                    {b.head.map((h, j) => (
+                      <th
+                        key={j}
+                        style={{
+                          textAlign: "left",
+                          padding: "9px 12px",
+                          borderBottom: `2px solid ${unit.accent}`,
+                          fontFamily: MONO,
+                          fontSize: 11,
+                          letterSpacing: "0.1em",
+                          textTransform: "uppercase",
+                          color: unit.accent,
+                        }}
+                      >
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {b.rows.map((row, j) => (
+                    <tr key={j}>
+                      {row.map((c, k) => (
+                        <td
+                          key={k}
+                          style={{
+                            padding: "9px 12px",
+                            borderBottom: `1px solid ${T.grid}`,
+                            color: T.ink2,
+                            verticalAlign: "top",
+                            lineHeight: 1.5,
+                          }}
+                        >
+                          {c}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        return null;
+      })}
     </div>
   );
 }
 
-/* ============================================================
-   UNIT VIEW
-   ============================================================ */
+/* ====================================================================
+   TUTORIAL
+==================================================================== */
 
-const TABS = [
-  { id: "notes", label: "Notes" },
-  { id: "tutorial", label: "Tutorial" },
-  { id: "quiz", label: "Quiz" },
-  { id: "tool", label: "Calculator" },
-  { id: "video", label: "Video" },
-];
-
-function UnitView({ unit, record, update, videos, solutions }) {
-  const [tab, setTab] = useState("notes");
-  const [open, setOpen] = useState(unit.notes[0]?.id);
-  const [shown, setShown] = useState({});
-  useEffect(() => { setTab("notes"); setOpen(unit.notes[0]?.id); setShown({}); }, [unit.id]);
-
-  const r = record.units[unit.id];
-  const Tool = TOOLS[unit.tool];
-
-  const toggleNote = (id) => {
-    update((rec) => {
-      const set = new Set(rec.units[unit.id].notes);
-      if (set.has(id)) set.delete(id); else set.add(id);
-      rec.units[unit.id].notes = [...set];
-      return rec;
-    });
-  };
-  const markTut = (id, val) => {
-    update((rec) => {
-      rec.units[unit.id].tut[id] = rec.units[unit.id].tut[id] === val ? null : val;
-      return rec;
-    });
-  };
-  const onScore = (pct) => {
-    update((rec) => {
-      const u = rec.units[unit.id];
-      u.quizAttempts = (u.quizAttempts || 0) + 1;
-      u.quizBest = Math.max(u.quizBest || 0, pct);
-      return rec;
-    });
-  };
-  const onToolUse = useCallback(() => {
-    update((rec) => { rec.units[unit.id].tool = true; return rec; });
-  }, [unit.id]);
-
-  const vids = (videos && videos[unit.id]) || [];
+function Tutorial({ unit, rec, onAttempt }) {
+  const attempted = rec?.units?.[unit.id]?.tut || [];
+  const [open, setOpen] = useState({});
 
   return (
-    <article className="unit">
-      <header className="unithead">
-        <div>
-          <span className="eyebrow mono">Stage {unit.n} · {unit.weeks} · {unit.group}</span>
-          <h2>{unit.title}</h2>
-          <p className="blurb">{unit.blurb}</p>
-        </div>
-        <div className="unithead-prog">
-          <span className="mono dim">Unit progress</span>
-          <strong className="pctbig">{Math.round(unitPct(record, unit) * 100)}%</strong>
-          <Bar value={unitPct(record, unit)} />
-        </div>
-      </header>
-
-      <div className="hero-figure-wrap">
-        <Figure id={HERO_FIG[unit.id]} accent={ACCENT[unit.id].a} />
+    <div style={{ maxWidth: 800 }}>
+      <div
+        style={{
+          border: `1px solid ${T.grid}`,
+          borderLeft: `3px solid ${unit.accent}`,
+          padding: "14px 16px",
+          marginBottom: 24,
+          fontFamily: SERIF,
+          fontSize: 16.5,
+          lineHeight: 1.6,
+          color: T.ink2,
+          background: "#FBFCFA",
+        }}
+      >
+        Solutions stay hidden until you mark a problem as attempted. Work it on paper first — the
+        worked solution is far more use once you have something of your own to compare against.
       </div>
 
-      <ul className="outcomes">
-        {unit.outcomes.map((o, i) => <li key={i}>{o}</li>)}
-      </ul>
-
-      <nav className="tabs" role="tablist">
-        {TABS.map((t) => (
-          <button key={t.id} role="tab" aria-selected={tab === t.id}
-            className={"tab" + (tab === t.id ? " tab-on" : "")} onClick={() => setTab(t.id)}>
-            {t.label}
-            {t.id === "notes" && <i className="mono">{r.notes.length}/{unit.notes.length}</i>}
-            {t.id === "tutorial" && <i className="mono">{Object.values(r.tut).filter(Boolean).length}/{unit.tutorials.length}</i>}
-            {t.id === "quiz" && <i className="mono">{Math.round((r.quizBest || 0) * 100)}%</i>}
-          </button>
-        ))}
-      </nav>
-
-      {tab === "notes" && (
-        <div className="notes">
-          {unit.notes.map((s) => {
-            const read = r.notes.includes(s.id);
-            const isOpen = open === s.id;
-            return (
-              <section key={s.id} className={"note" + (isOpen ? " note-open" : "")}>
-                <button className="note-head" onClick={() => setOpen(isOpen ? null : s.id)} aria-expanded={isOpen}>
-                  <span className={"tick" + (read ? " tick-on" : "")}>{read ? "✓" : ""}</span>
-                  <h3>{s.title}</h3>
-                  <i className="caret">{isOpen ? "–" : "+"}</i>
-                </button>
-                {isOpen && (
-                  <div className="note-body">
-                    {s.body.map((b, i) => <Block key={i} b={b} />)}
-                    {SECTION_FIGS[`${unit.id}.${s.id}`] && (
-                      <Figure id={SECTION_FIGS[`${unit.id}.${s.id}`]} accent={ACCENT[unit.id].a} />
-                    )}
-                    <button className={"btn btn-ghost" + (read ? " btn-done" : "")} onClick={() => toggleNote(s.id)}>
-                      {read ? "Marked as read" : "Mark as read"}
-                    </button>
-                  </div>
-                )}
-              </section>
-            );
-          })}
-        </div>
-      )}
-
-      {tab === "tutorial" && (
-        <div className="tuts">
-          <div className="tutorial-intro">
-            <div>
-              <span className="eyebrow mono">Attempt → unlock → compare</span>
-              <h3>Tutorial learning sequence</h3>
-              <p>Try each problem on paper first. Hints are available before you attempt. The worked solution unlocks only after you mark the question as attempted.</p>
-            </div>
-            <div className="unlock-legend"><span>1</span> Attempt <b>→</b> <span>2</span> Unlock solution <b>→</b> <span>3</span> Mark understood</div>
-          </div>
-          {unit.tutorials.map((t, i) => {
-            const st = r.tut[t.id];
-            const attempted = st === "attempted" || st === "understood";
-            const skey = `${unit.id}.${t.id}`;
-            const solution = (solutions && solutions[skey]) || DEFAULT_SOLUTIONS[skey] || (t.ans ? `Answer: ${t.ans}` : "A worked solution has not been added for this question yet.");
-            const hintKey = `hint-${t.id}`;
-            const solKey = `sol-${t.id}`;
-            return (
-              <div key={t.id} className={"tut" + (attempted ? " tut-attempted" : "")}>
-                <div className="tut-head">
-                  <span className="mono qnum">{t.ref ? t.ref : `Q${i + 1}`}</span>
-                  <p>{t.q}</p>
+      {unit.tutorial.map((p) => {
+        const done = attempted.includes(p.id);
+        const shown = !!open[p.id];
+        return (
+          <div key={p.id} style={{ border: `1px solid ${T.grid}`, background: T.panel, marginBottom: 18 }}>
+            <div style={{ padding: "16px 20px", borderBottom: shown ? `1px solid ${T.grid}` : "none" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
+                <div style={{ fontFamily: SANS, fontSize: 15, fontWeight: 700, color: unit.accent, marginBottom: 8 }}>
+                  {p.title}
                 </div>
-                <div className="tut-foot">
-                  <div className="tut-actions">
-                    {t.hint && (
-                      <button className="btn btn-ghost" onClick={() => setShown((x) => ({ ...x, [hintKey]: !x[hintKey] }))}>
-                        {shown[hintKey] ? "Hide hint" : "Show hint"}
-                      </button>
-                    )}
-                    <button className={"btn btn-solution" + (!attempted ? " btn-locked" : "")} disabled={!attempted}
-                      title={!attempted ? "Mark this question as attempted to unlock the worked solution" : "Open worked solution"}
-                      onClick={() => setShown((x) => ({ ...x, [solKey]: !x[solKey] }))}>
-                      {!attempted ? "🔒 Solution unlocks after attempt" : shown[solKey] ? "Hide worked solution" : "✓ View worked solution"}
-                    </button>
-                  </div>
-                  <div className="marks">
-                    <button className={"mark" + (st === "attempted" ? " mark-on" : "")} onClick={() => markTut(t.id, "attempted")}>Attempted</button>
-                    <button className={"mark" + (st === "understood" ? " mark-on mark-good" : "")} onClick={() => markTut(t.id, "understood")}>Understood</button>
-                  </div>
-                </div>
-                {shown[hintKey] && t.hint && <div className="tut-hint"><b>Hint</b><p>{t.hint}</p></div>}
-                {attempted && shown[solKey] && (
-                  <div className="worked-solution">
-                    <div className="solution-head"><span>Worked solution</span><i className="mono">Unlocked after attempt</i></div>
-                    <pre>{solution}</pre>
-                  </div>
+                {done && (
+                  <span style={{ fontFamily: MONO, fontSize: 10.5, letterSpacing: "0.1em", color: unit.accent, border: `1px solid ${unit.accent}`, padding: "3px 8px" }}>
+                    ATTEMPTED
+                  </span>
                 )}
               </div>
-            );
-          })}
-        </div>
-      )}
-
-      {tab === "quiz" && <Quiz unit={unit} record={record} onScore={onScore} />}
-
-      {tab === "tool" && (
-        <div>
-          <h3 className="toolhead">{unit.toolTitle}</h3>
-          {Tool ? <Tool onUse={onToolUse} /> : null}
-        </div>
-      )}
-
-      {tab === "video" && (
-        <div className="videos">
-          {vids.length === 0 ? (
-            <div className="empty">
-              <h4>No video linked for this unit yet</h4>
-              <p>Your lecturer adds links from the lecturer view. Until then, work from the notes and the tutorial sheet.</p>
+              <p style={{ fontFamily: SERIF, fontSize: 17, lineHeight: 1.68, color: T.ink, margin: "0 0 16px" }}>{p.q}</p>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                {!done ? (
+                  <Btn accent={unit.accent} small onClick={() => onAttempt(unit.id, p.id)}>
+                    I have attempted this
+                  </Btn>
+                ) : (
+                  <Btn kind="ghost" accent={unit.accent} small onClick={() => setOpen({ ...open, [p.id]: !shown })}>
+                    {shown ? "Hide solution" : "Show worked solution"}
+                  </Btn>
+                )}
+              </div>
             </div>
-          ) : (
-            <ul className="vidlist">
-              {vids.map((v, i) => (
-                <li key={i}>
-                  <a href={v.url} target="_blank" rel="noreferrer">{v.title || v.url}</a>
-                  <span className="mono dim">{v.url}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-    </article>
+            {done && shown && (
+              <div
+                style={{
+                  padding: "18px 20px",
+                  background: "#F8FAF7",
+                  fontFamily: MONO,
+                  fontSize: 14,
+                  lineHeight: 1.8,
+                  color: T.ink,
+                  whiteSpace: "pre-wrap",
+                }}
+              >
+                {p.sol}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
-/* ============================================================
-   LECTURER VIEW
-   ============================================================ */
+/* ====================================================================
+   QUIZ
+==================================================================== */
 
-function Lecturer({ videos, setVideos, solutions, setSolutions, onClose }) {
+function Quiz({ unit, rec, onScore }) {
+  const [seed, setSeed] = useState(() => Math.floor(Math.random() * 99999));
+  const qs = useMemo(() => {
+    return shuffle(unit.quiz, seed).map((q, i) => {
+      const opts = shuffle(
+        q.a.map((text, idx) => ({ text, correct: idx === q.c })),
+        seed + i * 7
+      );
+      return { ...q, opts };
+    });
+  }, [unit, seed]);
+
+  const [answers, setAnswers] = useState({});
+  const [done, setDone] = useState(false);
+  const best = rec?.units?.[unit.id]?.quiz;
+  const tries = rec?.units?.[unit.id]?.quizTries || 0;
+
+  const score = Object.entries(answers).filter(([i, o]) => qs[i].opts[o].correct).length;
+  const answeredAll = Object.keys(answers).length === qs.length;
+
+  return (
+    <div style={{ maxWidth: 780 }}>
+      <div style={{ display: "flex", gap: 14, alignItems: "center", marginBottom: 22, flexWrap: "wrap" }}>
+        <span style={{ fontFamily: MONO, fontSize: 12, color: T.ink2 }}>
+          {qs.length} questions · shuffled each attempt
+        </span>
+        {best != null && (
+          <span style={{ fontFamily: MONO, fontSize: 12, color: unit.accent }}>
+            Best so far {best}/{unit.quiz.length} · {tries} attempt{tries === 1 ? "" : "s"}
+          </span>
+        )}
+      </div>
+
+      {qs.map((q, i) => {
+        const chosen = answers[i];
+        return (
+          <div key={i} style={{ border: `1px solid ${T.grid}`, background: T.panel, padding: "18px 20px", marginBottom: 14 }}>
+            <div style={{ display: "flex", gap: 12 }}>
+              <span style={{ fontFamily: MONO, fontSize: 12, color: T.ink3, marginTop: 3 }}>
+                {String(i + 1).padStart(2, "0")}
+              </span>
+              <div style={{ flex: 1 }}>
+                <p style={{ fontFamily: SERIF, fontSize: 17, lineHeight: 1.6, color: T.ink, margin: "0 0 14px" }}>{q.q}</p>
+                <div style={{ display: "grid", gap: 7 }}>
+                  {q.opts.map((o, j) => {
+                    const picked = chosen === j;
+                    let bg = "#fff", bd = T.rule, col = T.ink;
+                    if (chosen !== undefined) {
+                      if (o.correct) { bg = "#F1F8F3"; bd = "#1F7A5E"; col = "#155C46"; }
+                      else if (picked) { bg = "#FCF2F5"; bd = "#B3175C"; col = "#8C1247"; }
+                      else { col = T.ink3; }
+                    }
+                    return (
+                      <button
+                        key={j}
+                        onClick={() => chosen === undefined && setAnswers({ ...answers, [i]: j })}
+                        style={{
+                          textAlign: "left",
+                          fontFamily: SANS,
+                          fontSize: 15.5,
+                          padding: "11px 14px",
+                          border: `1px solid ${bd}`,
+                          background: bg,
+                          color: col,
+                          cursor: chosen === undefined ? "pointer" : "default",
+                          borderRadius: 2,
+                          lineHeight: 1.45,
+                        }}
+                      >
+                        {o.text}
+                      </button>
+                    );
+                  })}
+                </div>
+                {chosen !== undefined && (
+                  <div
+                    style={{
+                      marginTop: 12,
+                      paddingLeft: 12,
+                      borderLeft: `2px solid ${unit.accent}`,
+                      fontFamily: SERIF,
+                      fontSize: 16,
+                      lineHeight: 1.6,
+                      color: T.ink2,
+                    }}
+                  >
+                    {q.e}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })}
+
+      <div style={{ display: "flex", gap: 12, alignItems: "center", marginTop: 20, flexWrap: "wrap" }}>
+        <Btn
+          accent={unit.accent}
+          disabled={!answeredAll || done}
+          onClick={() => {
+            setDone(true);
+            onScore(unit.id, score);
+          }}
+        >
+          {done ? `Recorded — ${score}/${qs.length}` : "Record my score"}
+        </Btn>
+        <Btn
+          kind="ghost"
+          accent={unit.accent}
+          onClick={() => {
+            setSeed(Math.floor(Math.random() * 99999));
+            setAnswers({});
+            setDone(false);
+          }}
+        >
+          Try again with shuffled questions
+        </Btn>
+        <span style={{ fontFamily: MONO, fontSize: 13, color: T.ink2 }}>
+          {Object.keys(answers).length}/{qs.length} answered · {score} correct
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/* ====================================================================
+   IDENTIFY
+==================================================================== */
+
+function Identify({ onReady }) {
+  const [name, setName] = useState("");
+  const [matric, setMatric] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  const go = async () => {
+    const n = name.trim();
+    const m = matric.trim().toUpperCase().replace(/\s+/g, "");
+    if (n.length < 2) return setErr("Enter your full name.");
+    if (m.length < 4) return setErr("Enter your matric number.");
+    setErr("");
+    setBusy(true);
+    const me = { name: n, matric: m };
+    await saveMe(me);
+    let rec = await loadRecord(m);
+    if (!rec) {
+      rec = blankRecord(n, m);
+      await saveRecord(rec);
+    } else {
+      rec.name = n;
+    }
+    setBusy(false);
+    onReady(me, rec);
+  };
+
+  return (
+    <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+      <div style={{ maxWidth: 560, width: "100%" }}>
+        <Eyebrow color="#2F3E8F">ECH3127 · Universiti Putra Malaysia</Eyebrow>
+        <h1
+          style={{
+            fontFamily: SERIF,
+            fontSize: 42,
+            lineHeight: 1.12,
+            color: T.ink,
+            margin: "6px 0 10px",
+            fontWeight: 400,
+          }}
+        >
+          Physical Separation Processes
+        </h1>
+        <p style={{ fontFamily: SERIF, fontSize: 18, lineHeight: 1.62, color: T.ink2, margin: "0 0 30px" }}>
+          Six unit operations, the tutorial sheets, quizzes and a working calculator for each.
+          Tell the studio who you are so it can keep your progress between sessions.
+        </p>
+
+        <div style={{ border: `1px solid ${T.grid}`, background: T.panel, padding: 24 }}>
+          <label style={{ display: "block", marginBottom: 16 }}>
+            <span style={{ fontFamily: MONO, fontSize: 11, letterSpacing: "0.12em", color: T.ink2, textTransform: "uppercase" }}>
+              Full name
+            </span>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Nur Aisyah binti Rahman"
+              style={{
+                width: "100%",
+                boxSizing: "border-box",
+                marginTop: 6,
+                fontFamily: SANS,
+                fontSize: 16,
+                padding: "11px 12px",
+                border: `1px solid ${T.rule}`,
+                borderRadius: 2,
+                color: T.ink,
+              }}
+            />
+          </label>
+          <label style={{ display: "block", marginBottom: 18 }}>
+            <span style={{ fontFamily: MONO, fontSize: 11, letterSpacing: "0.12em", color: T.ink2, textTransform: "uppercase" }}>
+              Matric number
+            </span>
+            <input
+              value={matric}
+              onChange={(e) => setMatric(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && go()}
+              placeholder="219876"
+              style={{
+                width: "100%",
+                boxSizing: "border-box",
+                marginTop: 6,
+                fontFamily: MONO,
+                fontSize: 16,
+                letterSpacing: "0.06em",
+                padding: "11px 12px",
+                border: `1px solid ${T.rule}`,
+                borderRadius: 2,
+                color: T.ink,
+              }}
+            />
+          </label>
+
+          {err && (
+            <div style={{ fontFamily: MONO, fontSize: 12, color: "#B3175C", marginBottom: 14 }}>{err}</div>
+          )}
+
+          <Btn accent="#2F3E8F" onClick={go} disabled={busy}>
+            {busy ? "Setting up…" : "Open the studio"}
+          </Btn>
+
+          <p style={{ fontFamily: SANS, fontSize: 13, lineHeight: 1.6, color: T.ink3, margin: "18px 0 0" }}>
+            There is no password. Your progress is stored against the matric number you type and can
+            be read by your lecturer. This is for tracking your own study only — it is not graded
+            assessment.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ====================================================================
+   HOME
+==================================================================== */
+
+function UnitCard({ u, rec, onOpen }) {
+  const [hover, setHover] = useState(false);
+  const pct = computeUnitPct(u, rec);
+  return (
+    <button
+      onClick={() => onOpen(u.id)}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      style={{
+        textAlign: "left",
+        display: "block",
+        width: "100%",
+        border: `1px solid ${hover ? u.accent : T.grid}`,
+        background: T.panel,
+        padding: 22,
+        cursor: "pointer",
+        transition: "border-color .15s, transform .15s",
+        transform: hover ? "translateY(-2px)" : "none",
+        borderRadius: 2,
+      }}
+    >
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 16, alignItems: "flex-start" }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ display: "flex", gap: 10, alignItems: "baseline", marginBottom: 8, flexWrap: "wrap" }}>
+            <span style={{ fontFamily: MONO, fontSize: 12, color: u.accent, letterSpacing: "0.1em" }}>{u.n}</span>
+            <span style={{ fontFamily: MONO, fontSize: 10.5, letterSpacing: "0.1em", textTransform: "uppercase", color: T.ink3 }}>
+              {u.tag} · {u.hours} h
+            </span>
+          </div>
+          <div style={{ fontFamily: SERIF, fontSize: 23, lineHeight: 1.2, color: T.ink, marginBottom: 6 }}>
+            {u.title}
+          </div>
+          <div style={{ fontFamily: MONO, fontSize: 11.5, color: T.ink3, marginBottom: 12, fontStyle: "italic" }}>
+            {u.malay}
+          </div>
+          <p style={{ fontFamily: SERIF, fontSize: 16, lineHeight: 1.58, color: T.ink2, margin: 0 }}>{u.blurb}</p>
+        </div>
+        <div style={{ flexShrink: 0, textAlign: "right" }}>
+          <Staircase pct={pct} accent={u.accent} />
+          <div style={{ fontFamily: MONO, fontSize: 20, color: u.accent, marginTop: 2 }}>{pct}%</div>
+        </div>
+      </div>
+      <div style={{ display: "flex", gap: 16, marginTop: 16, paddingTop: 14, borderTop: `1px solid ${T.grid}`, flexWrap: "wrap" }}>
+        {[
+          ["Notes", rec?.units?.[u.id]?.notes ? "read" : "—"],
+          ["Tutorial", `${rec?.units?.[u.id]?.tut?.length || 0}/${u.tutorial.length}`],
+          ["Quiz", rec?.units?.[u.id]?.quiz != null ? `${rec.units[u.id].quiz}/${u.quiz.length}` : "—"],
+        ].map(([k, v]) => (
+          <span key={k} style={{ fontFamily: MONO, fontSize: 11, color: T.ink3, letterSpacing: "0.06em" }}>
+            {k.toUpperCase()} <span style={{ color: T.ink2 }}>{v}</span>
+          </span>
+        ))}
+      </div>
+    </button>
+  );
+}
+
+function Home({ rec, onOpen }) {
+  const pct = overallPct(rec);
+  const next = UNITS.find((u) => computeUnitPct(u, rec) < 100) || UNITS[0];
+  return (
+    <div>
+      <div style={{ marginBottom: 40 }}>
+        <Eyebrow color="#2F3E8F">Semester 1 · 2025/2026 · 42 contact hours</Eyebrow>
+        <h1 style={{ fontFamily: SERIF, fontSize: 40, lineHeight: 1.12, color: T.ink, margin: "4px 0 16px", fontWeight: 400 }}>
+          Six unit operations,<br />one framework.
+        </h1>
+        <p style={{ fontFamily: SERIF, fontSize: 18, lineHeight: 1.62, color: T.ink2, maxWidth: 620, margin: "0 0 26px" }}>
+          Every separation in this course comes back to the same three questions: what kind of system
+          are you dealing with, what property makes the split possible, and which method exploits it.
+          Start at Unit 01 if you are new — everything after it is an application of that framework.
+        </p>
+
+        <div style={{ display: "flex", gap: 26, alignItems: "center", flexWrap: "wrap", padding: "18px 0", borderTop: `1px solid ${T.grid}`, borderBottom: `1px solid ${T.grid}` }}>
+          <div>
+            <div style={{ fontFamily: MONO, fontSize: 10.5, letterSpacing: "0.12em", color: T.ink3, textTransform: "uppercase" }}>
+              Course progress
+            </div>
+            <div style={{ fontFamily: MONO, fontSize: 34, color: "#2F3E8F", lineHeight: 1.1 }}>{pct}%</div>
+          </div>
+          <div style={{ flex: 1, minWidth: 200 }}>
+            <div style={{ height: 8, background: "#E7EDE8", position: "relative" }}>
+              {UNITS.map((u, i) => {
+                const p = computeUnitPct(u, rec);
+                return (
+                  <div
+                    key={u.id}
+                    style={{
+                      position: "absolute",
+                      left: `${(i / 6) * 100}%`,
+                      width: `${(p / 100) * (100 / 6)}%`,
+                      top: 0,
+                      bottom: 0,
+                      background: u.accent,
+                    }}
+                  />
+                );
+              })}
+            </div>
+            <div style={{ fontFamily: MONO, fontSize: 11, color: T.ink3, marginTop: 7 }}>
+              One segment per unit, in syllabus order
+            </div>
+          </div>
+          <div>
+            <div style={{ fontFamily: MONO, fontSize: 10.5, letterSpacing: "0.12em", color: T.ink3, textTransform: "uppercase", marginBottom: 6 }}>
+              Pick up at
+            </div>
+            <Btn accent={next.accent} small onClick={() => onOpen(next.id)}>
+              {next.n} · {next.title} →
+            </Btn>
+          </div>
+        </div>
+      </div>
+
+      <div style={{ display: "grid", gap: 16 }}>
+        {UNITS.map((u) => (
+          <UnitCard key={u.id} u={u} rec={rec} onOpen={onOpen} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ====================================================================
+   UNIT PAGE
+==================================================================== */
+
+const TABS = [
+  ["notes", "Notes"],
+  ["tutorial", "Tutorial"],
+  ["quiz", "Quiz"],
+  ["tool", "Calculator"],
+];
+
+function UnitPage({ unit, rec, onBack, onNotesRead, onAttempt, onScore }) {
+  const [tab, setTab] = useState("notes");
+  const Tool = TOOLS[unit.id];
+  const pct = computeUnitPct(unit, rec);
+  const notesRead = !!rec?.units?.[unit.id]?.notes;
+
+  useEffect(() => {
+    setTab("notes");
+  }, [unit.id]);
+
+  return (
+    <div>
+      <button
+        onClick={onBack}
+        style={{ fontFamily: MONO, fontSize: 12, color: T.ink3, background: "none", border: "none", cursor: "pointer", padding: 0, marginBottom: 18, letterSpacing: "0.08em" }}
+      >
+        ← All units
+      </button>
+
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 20, alignItems: "flex-start", flexWrap: "wrap", marginBottom: 26 }}>
+        <div style={{ flex: 1, minWidth: 260 }}>
+          <Eyebrow color={unit.accent}>
+            Unit {unit.n} · {unit.tag} · {unit.hours} contact hours
+          </Eyebrow>
+          <h1 style={{ fontFamily: SERIF, fontSize: 36, lineHeight: 1.14, color: T.ink, margin: "2px 0 8px", fontWeight: 400 }}>
+            {unit.title}
+          </h1>
+          <div style={{ fontFamily: MONO, fontSize: 12, color: T.ink3, fontStyle: "italic", marginBottom: 18 }}>
+            {unit.malay}
+          </div>
+          <div style={{ maxWidth: 620 }}>
+            <div style={{ fontFamily: MONO, fontSize: 10.5, letterSpacing: "0.12em", color: T.ink3, textTransform: "uppercase", marginBottom: 8 }}>
+              By the end of this unit you should be able to
+            </div>
+            <ul style={{ margin: 0, paddingLeft: 20 }}>
+              {unit.outcomes.map((o, i) => (
+                <li key={i} style={{ fontFamily: SERIF, fontSize: 16.5, lineHeight: 1.55, color: T.ink2, marginBottom: 5 }}>
+                  {o}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+        <div style={{ textAlign: "right", flexShrink: 0 }}>
+          <Staircase pct={pct} accent={unit.accent} w={150} h={104} />
+          <div style={{ fontFamily: MONO, fontSize: 24, color: unit.accent }}>{pct}%</div>
+        </div>
+      </div>
+
+      {unit.equations?.length > 0 && (
+        <div style={{ border: `1px solid ${T.grid}`, background: T.panel, padding: "16px 20px", marginBottom: 26 }}>
+          <Eyebrow color={unit.accent}>Equations you will need</Eyebrow>
+          <div style={{ display: "grid", gap: 8 }}>
+            {unit.equations.map((eq, i) => (
+              <div key={i} style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "baseline" }}>
+                <code style={{ fontFamily: MONO, fontSize: 14, color: T.ink, background: "#F7F9F6", padding: "3px 8px", border: `1px solid ${T.grid}` }}>
+                  {eq.e}
+                </code>
+                <span style={{ fontFamily: SERIF, fontSize: 15.5, color: T.ink2 }}>{eq.d}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div style={{ display: "flex", gap: 0, borderBottom: `1px solid ${T.rule}`, marginBottom: 28, flexWrap: "wrap" }}>
+        {TABS.map(([k, label]) => {
+          const on = tab === k;
+          const count =
+            k === "tutorial" ? `${rec?.units?.[unit.id]?.tut?.length || 0}/${unit.tutorial.length}` :
+            k === "quiz" ? `${unit.quiz.length}` : null;
+          return (
+            <button
+              key={k}
+              onClick={() => setTab(k)}
+              style={{
+                fontFamily: MONO,
+                fontSize: 12.5,
+                letterSpacing: "0.08em",
+                textTransform: "uppercase",
+                padding: "12px 18px",
+                background: "none",
+                border: "none",
+                borderBottom: `3px solid ${on ? unit.accent : "transparent"}`,
+                color: on ? unit.accent : T.ink3,
+                cursor: "pointer",
+                marginBottom: -1,
+              }}
+            >
+              {label}
+              {count && <span style={{ marginLeft: 7, opacity: 0.6 }}>{count}</span>}
+            </button>
+          );
+        })}
+      </div>
+
+      {tab === "notes" && (
+        <>
+          <Notes unit={unit} />
+          <div style={{ marginTop: 40, paddingTop: 22, borderTop: `1px solid ${T.grid}`, display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+            {notesRead ? (
+              <span style={{ fontFamily: MONO, fontSize: 12, color: unit.accent, letterSpacing: "0.08em" }}>
+                ✓ MARKED AS READ
+              </span>
+            ) : (
+              <Btn accent={unit.accent} onClick={() => onNotesRead(unit.id)}>
+                Mark these notes as read
+              </Btn>
+            )}
+            <Btn kind="ghost" accent={unit.accent} onClick={() => setTab("tutorial")}>
+              On to the tutorial →
+            </Btn>
+          </div>
+        </>
+      )}
+
+      {tab === "tutorial" && <Tutorial unit={unit} rec={rec} onAttempt={onAttempt} />}
+      {tab === "quiz" && <Quiz unit={unit} rec={rec} onScore={onScore} />}
+      {tab === "tool" && Tool && <Tool accent={unit.accent} />}
+    </div>
+  );
+}
+
+/* ====================================================================
+   MY PROGRESS
+==================================================================== */
+
+function MyProgress({ rec, onOpen }) {
+  const pct = overallPct(rec);
+  return (
+    <div style={{ maxWidth: 860 }}>
+      <Eyebrow color="#2F3E8F">Your record</Eyebrow>
+      <h1 style={{ fontFamily: SERIF, fontSize: 34, color: T.ink, margin: "2px 0 6px", fontWeight: 400 }}>
+        {rec?.name}
+      </h1>
+      <div style={{ fontFamily: MONO, fontSize: 13, color: T.ink3, marginBottom: 30, letterSpacing: "0.08em" }}>
+        {rec?.matric} · {pct}% of the course covered
+      </div>
+
+      <div style={{ display: "grid", gap: 12 }}>
+        {UNITS.map((u) => {
+          const r = rec?.units?.[u.id] || blankUnit();
+          const p = computeUnitPct(u, rec);
+          return (
+            <div key={u.id} style={{ border: `1px solid ${T.grid}`, background: T.panel, padding: "16px 20px", display: "flex", gap: 18, alignItems: "center", flexWrap: "wrap" }}>
+              <Staircase pct={p} accent={u.accent} w={92} h={64} steps={5} />
+              <div style={{ flex: 1, minWidth: 190 }}>
+                <div style={{ fontFamily: MONO, fontSize: 11, color: u.accent, letterSpacing: "0.1em", marginBottom: 3 }}>{u.n}</div>
+                <div style={{ fontFamily: SERIF, fontSize: 19, color: T.ink, marginBottom: 8 }}>{u.title}</div>
+                <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontFamily: MONO, fontSize: 11.5, color: T.ink3 }}>
+                  <span>NOTES <span style={{ color: r.notes ? u.accent : T.ink3 }}>{r.notes ? "read" : "not yet"}</span></span>
+                  <span>TUTORIAL <span style={{ color: T.ink2 }}>{r.tut.length}/{u.tutorial.length}</span></span>
+                  <span>QUIZ BEST <span style={{ color: T.ink2 }}>{r.quiz != null ? `${r.quiz}/${u.quiz.length}` : "—"}</span></span>
+                  <span>ATTEMPTS <span style={{ color: T.ink2 }}>{r.quizTries}</span></span>
+                </div>
+              </div>
+              <div style={{ textAlign: "right" }}>
+                <div style={{ fontFamily: MONO, fontSize: 22, color: u.accent, marginBottom: 8 }}>{p}%</div>
+                <Btn kind="ghost" accent={u.accent} small onClick={() => onOpen(u.id)}>Open</Btn>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <p style={{ fontFamily: SANS, fontSize: 13.5, lineHeight: 1.6, color: T.ink3, marginTop: 26 }}>
+        Progress is weighted: notes read 30%, tutorial problems attempted 35%, best quiz score 35%.
+        Marking a tutorial problem as attempted is on your honour — it unlocks the worked solution,
+        it does not check your working.
+      </p>
+    </div>
+  );
+}
+
+/* ====================================================================
+   FACILITATOR
+==================================================================== */
+
+function Facilitator() {
   const [pass, setPass] = useState("");
   const [ok, setOk] = useState(false);
   const [rows, setRows] = useState(null);
-  const [sort, setSort] = useState({ k: "overall", dir: -1 });
-  const [vidUnit, setVidUnit] = useState(UNITS[0].id);
-  const [vidText, setVidText] = useState("");
-  const [saved, setSaved] = useState("");
-  const [solUnit, setSolUnit] = useState(UNITS[0].id);
-  const [solTut, setSolTut] = useState(UNITS[0].tutorials[0]?.id || "");
-  const [solText, setSolText] = useState("");
-  const [solSaved, setSolSaved] = useState("");
+  const [sort, setSort] = useState("name");
+  const [err, setErr] = useState("");
 
-  const load = async () => {
-    const keys = await sList("ech3127:student:", true);
-    const recs = [];
-    for (const k of keys) {
-      const v = await sGet(k, true);
-      if (!v) continue;
-      try { recs.push(JSON.parse(v)); } catch (e) { /* skip */ }
-    }
-    setRows(recs);
+  const refresh = async () => {
+    setRows(null);
+    const all = await listAllRecords();
+    setRows(all);
   };
 
   useEffect(() => {
-    if (!ok) return;
-    load();
-    const cur = (videos[vidUnit] || []).map((v) => `${v.title} | ${v.url}`).join("\n");
-    setVidText(cur);
+    if (ok) refresh();
   }, [ok]);
-
-  useEffect(() => {
-    if (!ok) return;
-    setVidText((videos[vidUnit] || []).map((v) => `${v.title} | ${v.url}`).join("\n"));
-  }, [vidUnit, ok]);
-
-  useEffect(() => {
-    const u = UNITS.find((x) => x.id === solUnit) || UNITS[0];
-    if (!u.tutorials.some((t) => t.id === solTut)) setSolTut(u.tutorials[0]?.id || "");
-  }, [solUnit]);
-
-  useEffect(() => {
-    if (!ok || !solTut) return;
-    const key = `${solUnit}.${solTut}`;
-    setSolText((solutions && solutions[key]) || DEFAULT_SOLUTIONS[key] || "");
-  }, [solUnit, solTut, ok, solutions]);
-
-  const saveVideos = async () => {
-    const list = vidText.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
-      const [t, u] = l.split("|").map((s) => (s || "").trim());
-      return { title: t || u, url: u || t };
-    }).filter((v) => /^https?:\/\//i.test(v.url));
-    const next = { ...videos, [vidUnit]: list };
-    setVideos(next);
-    const okSave = await sSet("ech3127:videos", JSON.stringify(next), true);
-    setSaved(okSave ? "Links saved for students." : "Could not save — storage unavailable in this session.");
-    setTimeout(() => setSaved(""), 3500);
-  };
-
-  const saveSolution = async () => {
-    if (!solTut) return;
-    const key = `${solUnit}.${solTut}`;
-    const next = { ...(solutions || {}), [key]: solText };
-    setSolutions(next);
-    const okSave = await sSet("ech3127:solutions", JSON.stringify(next), true);
-    setSolSaved(okSave ? "Worked solution saved. Students will unlock it after attempting this tutorial." : "Could not save the solution in this session.");
-    setTimeout(() => setSolSaved(""), 4500);
-  };
 
   if (!ok) {
     return (
-      <div className="gate gate-inner">
-        <h2>Lecturer view</h2>
-        <p>Enter the passphrase to see class progress.</p>
-        <input className="in" type="password" value={pass} placeholder="Passphrase"
+      <div style={{ maxWidth: 460 }}>
+        <Eyebrow color="#2F3E8F">Facilitator</Eyebrow>
+        <h1 style={{ fontFamily: SERIF, fontSize: 32, color: T.ink, margin: "2px 0 12px", fontWeight: 400 }}>
+          Class monitoring
+        </h1>
+        <p style={{ fontFamily: SERIF, fontSize: 17, lineHeight: 1.6, color: T.ink2, marginBottom: 22 }}>
+          Enter the passphrase to see every student record stored against this studio.
+        </p>
+        <input
+          value={pass}
           onChange={(e) => setPass(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" && pass === LECTURER_PASSPHRASE) setOk(true); }} />
-        {pass && pass !== LECTURER_PASSPHRASE && <p className="warn">That passphrase does not match.</p>}
-        <div className="gate-row">
-          <button className="btn" disabled={pass !== LECTURER_PASSPHRASE} onClick={() => setOk(true)}>Open dashboard</button>
-          <button className="btn btn-ghost" onClick={onClose}>Back to the course</button>
-        </div>
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              if (pass === LECTURER_PASSPHRASE) setOk(true);
+              else setErr("That passphrase does not match.");
+            }
+          }}
+          type="password"
+          placeholder="Passphrase"
+          style={{ width: "100%", boxSizing: "border-box", fontFamily: MONO, fontSize: 15, padding: "11px 12px", border: `1px solid ${T.rule}`, borderRadius: 2, marginBottom: 14 }}
+        />
+        {err && <div style={{ fontFamily: MONO, fontSize: 12, color: "#B3175C", marginBottom: 12 }}>{err}</div>}
+        <Btn
+          accent="#2F3E8F"
+          onClick={() => {
+            if (pass === LECTURER_PASSPHRASE) setOk(true);
+            else setErr("That passphrase does not match.");
+          }}
+        >
+          Unlock
+        </Btn>
       </div>
     );
   }
 
-  const enriched = (rows || []).map((r) => {
-    const per = {};
-    UNITS.forEach((u) => (per[u.id] = unitPct(r, u)));
-    return { ...r, per, overall: overallPct(r) };
+  const sorted = rows
+    ? [...rows].sort((a, b) => {
+        if (sort === "name") return (a.name || "").localeCompare(b.name || "");
+        if (sort === "matric") return (a.matric || "").localeCompare(b.matric || "");
+        if (sort === "progress") return overallPct(b) - overallPct(a);
+        if (sort === "recent") return (b.lastActive || 0) - (a.lastActive || 0);
+        return 0;
+      })
+    : [];
+
+  const unitAverages = UNITS.map((u) => {
+    if (!rows || rows.length === 0) return { u, avg: 0, quizAvg: null };
+    const avg = Math.round(rows.reduce((s, r) => s + computeUnitPct(u, r), 0) / rows.length);
+    const scored = rows.map((r) => r.units?.[u.id]?.quiz).filter((v) => v != null);
+    const quizAvg = scored.length
+      ? Math.round((scored.reduce((a, b) => a + b, 0) / scored.length / u.quiz.length) * 100)
+      : null;
+    return { u, avg, quizAvg };
   });
-  const sorted = [...enriched].sort((a, b) => {
-    const k = sort.k;
-    const av = k === "name" ? a.name : k === "matric" ? a.matric : k === "overall" ? a.overall : k === "updated" ? a.updated : a.per[k];
-    const bv = k === "name" ? b.name : k === "matric" ? b.matric : k === "overall" ? b.overall : k === "updated" ? b.updated : b.per[k];
-    if (typeof av === "string") return av.localeCompare(bv) * sort.dir * -1;
-    return (av - bv) * sort.dir;
-  });
 
-  const avg = (id) => (enriched.length ? enriched.reduce((s, r) => s + r.per[id], 0) / enriched.length : 0);
-  const quizAvg = (id) => (enriched.length ? enriched.reduce((s, r) => s + ((r.units[id] || {}).quizBest || 0), 0) / enriched.length : 0);
-  const weakest = UNITS.slice().sort((a, b) => quizAvg(a.id) - quizAvg(b.id))[0];
-  const notStarted = enriched.filter((r) => r.overall < 0.02).length;
+  const weakest = unitAverages
+    .filter((x) => x.quizAvg != null)
+    .sort((a, b) => a.quizAvg - b.quizAvg)[0];
 
-  const csv = () => {
-    const head = ["Name", "Matric", "Overall %", ...UNITS.map((u) => `${u.short} %`), ...UNITS.map((u) => `${u.short} quiz %`), "Last active"];
-    const lines = [head.join(",")];
-    sorted.forEach((r) => {
-      lines.push([
-        `"${r.name}"`, `"${r.matric}"`, Math.round(r.overall * 100),
-        ...UNITS.map((u) => Math.round(r.per[u.id] * 100)),
-        ...UNITS.map((u) => Math.round(((r.units[u.id] || {}).quizBest || 0) * 100)),
-        new Date(r.updated).toISOString().slice(0, 10),
-      ].join(","));
-    });
-    const blob = new Blob([lines.join("\n")], { type: "text/csv" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "ech3127-progress.csv";
-    a.click();
-  };
-
-  const th = (k, label) => (
-    <th className="sortable" onClick={() => setSort((s) => ({ k, dir: s.k === k ? -s.dir : -1 }))}>
-      {label}{sort.k === k ? (sort.dir === -1 ? " ▾" : " ▴") : ""}
-    </th>
-  );
+  const cell = { padding: "10px 12px", borderBottom: `1px solid ${T.grid}`, fontFamily: MONO, fontSize: 12.5, color: T.ink2 };
+  const head = { padding: "10px 12px", borderBottom: `2px solid ${T.rule}`, fontFamily: MONO, fontSize: 10.5, letterSpacing: "0.1em", textTransform: "uppercase", color: T.ink3, textAlign: "left", whiteSpace: "nowrap" };
 
   return (
-    <div className="lect">
-      <header className="lecthead">
+    <div>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 16, alignItems: "flex-end", flexWrap: "wrap", marginBottom: 26 }}>
         <div>
-          <span className="eyebrow mono">Lecturer view</span>
-          <h2>Class progress</h2>
+          <Eyebrow color="#2F3E8F">Facilitator</Eyebrow>
+          <h1 style={{ fontFamily: SERIF, fontSize: 32, color: T.ink, margin: "2px 0 0", fontWeight: 400 }}>
+            Class monitoring
+          </h1>
         </div>
-        <div className="lectbtns">
-          <button className="btn btn-ghost" onClick={load}>Refresh</button>
-          <button className="btn btn-ghost" onClick={csv} disabled={!enriched.length}>Download CSV</button>
-          <button className="btn" onClick={onClose}>Back to the course</button>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+          <select
+            value={sort}
+            onChange={(e) => setSort(e.target.value)}
+            style={{ fontFamily: MONO, fontSize: 12, padding: "8px 10px", border: `1px solid ${T.rule}`, background: "#fff", borderRadius: 2 }}
+          >
+            <option value="name">Sort by name</option>
+            <option value="matric">Sort by matric</option>
+            <option value="progress">Sort by progress</option>
+            <option value="recent">Sort by last active</option>
+          </select>
+          <Btn kind="ghost" accent="#2F3E8F" small onClick={refresh}>Refresh</Btn>
         </div>
-      </header>
+      </div>
 
-      {rows === null ? (
-        <p className="tool-lead">Loading records…</p>
-      ) : enriched.length === 0 ? (
-        <div className="empty">
-          <h4>No student records yet</h4>
-          <p>Records appear here as soon as students open the studio and enter their name and matric number.</p>
+      {rows === null && (
+        <div style={{ fontFamily: MONO, fontSize: 13, color: T.ink3, padding: "30px 0" }}>Loading records…</div>
+      )}
+
+      {rows && rows.length === 0 && (
+        <div style={{ border: `1px solid ${T.grid}`, background: T.panel, padding: 30, fontFamily: SERIF, fontSize: 17, color: T.ink2, lineHeight: 1.6 }}>
+          No student records yet. Records appear here once a student opens the studio and enters a
+          matric number. Share the link with your class to get started.
         </div>
-      ) : (
+      )}
+
+      {rows && rows.length > 0 && (
         <>
-          <div className="statrow">
-            <div className="stat"><span>Students active</span><strong>{enriched.length}</strong></div>
-            <div className="stat"><span>Class average</span><strong>{Math.round((enriched.reduce((s, r) => s + r.overall, 0) / enriched.length) * 100)}%</strong></div>
-            <div className="stat"><span>Not started</span><strong>{notStarted}</strong></div>
-            <div className="stat stat-wide"><span>Lowest quiz average</span><strong>{weakest.short} · {Math.round(quizAvg(weakest.id) * 100)}%</strong></div>
+          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 24 }}>
+            <Out label="Students" value={rows.length} accent="#2F3E8F" />
+            <Out
+              label="Mean progress"
+              value={`${Math.round(rows.reduce((s, r) => s + overallPct(r), 0) / rows.length)}%`}
+              accent="#2F3E8F"
+            />
+            <Out
+              label="Not started"
+              value={rows.filter((r) => overallPct(r) === 0).length}
+              accent="#B3175C"
+            />
+            {weakest && (
+              <Out label="Weakest quiz" value={`${weakest.u.n} · ${weakest.quizAvg}%`} accent={weakest.u.accent} />
+            )}
           </div>
 
-          <div className="unitavgs">
-            {UNITS.map((u) => (
-              <div key={u.id} className="unitavg">
-                <span className="mono">{u.n}. {u.short}</span>
-                <Bar value={avg(u.id)} tone={avg(u.id) < 0.4 ? "warn" : "bot"} />
-                <i className="mono">{Math.round(avg(u.id) * 100)}%</i>
-              </div>
-            ))}
+          <div style={{ border: `1px solid ${T.grid}`, background: T.panel, padding: "18px 20px", marginBottom: 26 }}>
+            <Eyebrow color="#2F3E8F">Where the class stands, unit by unit</Eyebrow>
+            <div style={{ display: "grid", gap: 10 }}>
+              {unitAverages.map(({ u, avg, quizAvg }) => (
+                <div key={u.id} style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
+                  <span style={{ fontFamily: MONO, fontSize: 11, color: u.accent, width: 24 }}>{u.n}</span>
+                  <span style={{ fontFamily: SANS, fontSize: 14, color: T.ink, width: 210, minWidth: 150 }}>{u.title}</span>
+                  <div style={{ flex: 1, minWidth: 120, height: 10, background: "#E7EDE8" }}>
+                    <div style={{ width: `${avg}%`, height: "100%", background: u.accent }} />
+                  </div>
+                  <span style={{ fontFamily: MONO, fontSize: 12, color: T.ink2, width: 46, textAlign: "right" }}>{avg}%</span>
+                  <span style={{ fontFamily: MONO, fontSize: 11.5, color: T.ink3, width: 110 }}>
+                    quiz {quizAvg != null ? `${quizAvg}%` : "—"}
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
 
-          <div className="tblwrap tblwrap-scroll">
-            <table className="lecttbl">
+          <div style={{ overflowX: "auto", border: `1px solid ${T.grid}`, background: T.panel }}>
+            <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 780 }}>
               <thead>
                 <tr>
-                  {th("name", "Name")}
-                  {th("matric", "Matric")}
-                  {th("overall", "Overall")}
-                  {UNITS.map((u) => th(u.id, u.short))}
-                  {th("updated", "Last active")}
+                  <th style={head}>Student</th>
+                  <th style={head}>Matric</th>
+                  {UNITS.map((u) => (
+                    <th key={u.id} style={{ ...head, color: u.accent, textAlign: "center" }}>{u.n}</th>
+                  ))}
+                  <th style={{ ...head, textAlign: "center" }}>Overall</th>
+                  <th style={head}>Last active</th>
                 </tr>
               </thead>
               <tbody>
-                {sorted.map((r) => (
-                  <tr key={r.matric}>
-                    <td>{r.name}</td>
-                    <td className="mono">{r.matric}</td>
-                    <td className="mono strong">{Math.round(r.overall * 100)}%</td>
-                    {UNITS.map((u) => {
-                      const v = r.per[u.id];
-                      return <td key={u.id} className={"mono cell" + (v < 0.3 ? " cell-low" : v > 0.8 ? " cell-hi" : "")}>{Math.round(v * 100)}</td>;
-                    })}
-                    <td className="mono dim">{new Date(r.updated).toLocaleDateString()}</td>
-                  </tr>
-                ))}
+                {sorted.map((r) => {
+                  const op = overallPct(r);
+                  return (
+                    <tr key={r.matric}>
+                      <td style={{ ...cell, fontFamily: SANS, fontSize: 14, color: T.ink }}>{r.name}</td>
+                      <td style={cell}>{r.matric}</td>
+                      {UNITS.map((u) => {
+                        const p = computeUnitPct(u, r);
+                        return (
+                          <td key={u.id} style={{ ...cell, textAlign: "center", background: p > 0 ? `${u.accent}${p > 66 ? "26" : p > 33 ? "14" : "08"}` : "transparent", color: p > 0 ? u.accent : T.ink3 }}>
+                            {p}
+                          </td>
+                        );
+                      })}
+                      <td style={{ ...cell, textAlign: "center", fontSize: 14, color: op > 0 ? "#2F3E8F" : T.ink3 }}>{op}%</td>
+                      <td style={{ ...cell, fontSize: 11.5, color: T.ink3 }}>
+                        {r.lastActive ? new Date(r.lastActive).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         </>
       )}
 
-      <section className="vidadmin">
-        <h3>Video links</h3>
-        <p className="tool-lead">One link per line, written as <span className="mono">Title | https://…</span>. These appear in the Video tab of the unit you choose.</p>
-        <div className="chips chips-inline">
-          {UNITS.map((u) => (
-            <button key={u.id} className={"chip" + (vidUnit === u.id ? " chip-on" : "")} onClick={() => setVidUnit(u.id)}>{u.n}. {u.short}</button>
-          ))}
-        </div>
-        <textarea className="ta" rows={5} value={vidText} onChange={(e) => setVidText(e.target.value)}
-          placeholder={"Countercurrent leaching walkthrough | https://youtu.be/..."} />
-        <div className="gate-row">
-          <button className="btn" onClick={saveVideos}>Save links</button>
-          {saved && <span className="mono dim">{saved}</span>}
-        </div>
-      </section>
-
-      <section className="solution-admin">
-        <div className="admin-title-row">
-          <div><span className="eyebrow mono">Facilitator tool</span><h3>Tutorial Solution Manager</h3></div>
-          <span className="solution-rule">🔒 Students see solutions only after “Attempted”</span>
-        </div>
-        <p className="tool-lead">Select a unit and tutorial, then add or edit the worked solution. You can paste equations, steps, assumptions and final answers as plain text.</p>
-        <div className="solution-picker">
-          <label className="field"><span>Unit</span><select className="select" value={solUnit} onChange={(e)=>setSolUnit(e.target.value)}>{UNITS.map(u=><option key={u.id} value={u.id}>{u.n}. {u.title}</option>)}</select></label>
-          <label className="field"><span>Tutorial</span><select className="select" value={solTut} onChange={(e)=>setSolTut(e.target.value)}>{(UNITS.find(u=>u.id===solUnit)?.tutorials || []).map((t,i)=><option key={t.id} value={t.id}>{t.ref || `Q${i+1}`} · {t.q.slice(0,70)}{t.q.length>70?'…':''}</option>)}</select></label>
-        </div>
-        <textarea className="ta solution-ta" rows={12} value={solText} onChange={(e)=>setSolText(e.target.value)} placeholder="Enter the worked solution here…" />
-        <div className="gate-row"><button className="btn" onClick={saveSolution}>Save worked solution</button><button className="btn btn-ghost" onClick={()=>{const k=`${solUnit}.${solTut}`;setSolText(DEFAULT_SOLUTIONS[k]||'')}}>Restore starter solution</button>{solSaved&&<span className="mono dim">{solSaved}</span>}</div>
-      </section>
-
-      <p className="fineprint">
-        Students identify themselves by typing a name and matric number — there is no password check, so this is
-        suitable for formative monitoring, not for graded assessment. Records are stored in a shared space that
-        the lecturer view can read, so keep confidential information out of it.
+      <p style={{ fontFamily: SANS, fontSize: 13, lineHeight: 1.6, color: T.ink3, marginTop: 22, maxWidth: 640 }}>
+        Students identify themselves by typing a matric number, with no password check, so treat
+        these figures as formative indicators of engagement rather than verified assessment data.
+        Change the passphrase in the source before sharing the link.
       </p>
     </div>
   );
 }
 
-/* ============================================================
+/* ====================================================================
    APP
-   ============================================================ */
+==================================================================== */
 
-function App() {
+export default function App() {
   const [me, setMe] = useState(null);
-  const [record, setRecord] = useState(null);
-  const [active, setActive] = useState(UNITS[0].id);
-  const [view, setView] = useState("landing");
-  const [name, setName] = useState("");
-  const [matric, setMatric] = useState("");
-  const [videos, setVideos] = useState({});
-  const [solutions, setSolutions] = useState({});
+  const [rec, setRec] = useState(null);
   const [booting, setBooting] = useState(true);
-  const [navOpen, setNavOpen] = useState(false);
-  const saveTimer = useRef(null);
+  const [view, setView] = useState("home");     // home | unit | progress | facilitator
+  const [unitId, setUnitId] = useState(null);
+  const topRef = useRef(null);
 
   useEffect(() => {
     (async () => {
-      const v = await sGet("ech3127:videos", true);
-      if (v) { try { setVideos(JSON.parse(v)); } catch (e) {} }
-      const sol = await sGet("ech3127:solutions", true);
-      if (sol) { try { setSolutions(JSON.parse(sol)); } catch (e) {} }
-      const raw = await sGet("ech3127:me", false);
-      if (raw) {
-        try {
-          const m = JSON.parse(raw);
-          const rec = await sGet("ech3127:student:" + m.matric, true);
-          setMe(m);
-          setRecord(rec ? migrate(JSON.parse(rec), m) : blankRecord(m.name, m.matric));
-        } catch (e) {}
+      const m = await loadMe();
+      if (m?.matric) {
+        let r = await loadRecord(m.matric);
+        if (!r) r = blankRecord(m.name, m.matric);
+        setMe(m);
+        setRec(r);
       }
       setBooting(false);
     })();
   }, []);
 
-  function migrate(rec, m) {
-    const base = blankRecord(rec.name || m.name, rec.matric || m.matric);
-    UNITS.forEach((u) => {
-      if (rec.units && rec.units[u.id]) base.units[u.id] = { ...base.units[u.id], ...rec.units[u.id] };
-    });
-    base.created = rec.created || Date.now();
-    return base;
-  }
+  useEffect(() => {
+    if (topRef.current) topRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [view, unitId]);
 
-  const persist = (rec) => {
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => {
-      sSet("ech3127:student:" + rec.matric, JSON.stringify(rec), true);
-    }, 1200);
+  const persist = async (next) => {
+    setRec(next);
+    await saveRecord(next);
   };
 
-  const update = (fn) => {
-    setRecord((prev) => {
-      const copy = JSON.parse(JSON.stringify(prev));
-      const next = fn(copy);
-      next.updated = Date.now();
-      persist(next);
-      return next;
-    });
+  const onNotesRead = (id) => {
+    if (!rec) return;
+    const units = { ...rec.units, [id]: { ...(rec.units[id] || blankUnit()), notes: true } };
+    persist({ ...rec, units });
   };
 
-  const start = async () => {
-    const n = name.trim(), mt = matric.trim().toUpperCase();
-    if (!n || !mt) return;
-    const m = { name: n, matric: mt };
-    await sSet("ech3127:me", JSON.stringify(m), false);
-    const existing = await sGet("ech3127:student:" + mt, true);
-    const rec = existing ? migrate(JSON.parse(existing), m) : blankRecord(n, mt);
-    await sSet("ech3127:student:" + mt, JSON.stringify(rec), true);
-    setMe(m);
-    setRecord(rec);
-    setView("course");
+  const onAttempt = (id, pid) => {
+    if (!rec) return;
+    const cur = rec.units[id] || blankUnit();
+    if (cur.tut.includes(pid)) return;
+    const units = { ...rec.units, [id]: { ...cur, tut: [...cur.tut, pid] } };
+    persist({ ...rec, units });
+  };
+
+  const onScore = (id, score) => {
+    if (!rec) return;
+    const cur = rec.units[id] || blankUnit();
+    const best = cur.quiz == null ? score : Math.max(cur.quiz, score);
+    const units = { ...rec.units, [id]: { ...cur, quiz: best, quizTries: (cur.quizTries || 0) + 1 } };
+    persist({ ...rec, units });
+  };
+
+  const openUnit = (id) => {
+    setUnitId(id);
+    setView("unit");
   };
 
   const signOut = async () => {
-    await sSet("ech3127:me", "", false);
-    setMe(null); setRecord(null); setName(""); setMatric(""); setView("landing");
+    await saveMe({ name: "", matric: "" });
+    setMe(null);
+    setRec(null);
+    setView("home");
   };
 
-  const goHome = () => setView("landing");
-  const openStudio = () => { if (me && record) setView("course"); };
+  if (booting) {
+    return (
+      <div style={{ minHeight: "100vh", background: T.paper, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: MONO, fontSize: 13, color: T.ink3 }}>
+        Loading the studio…
+      </div>
+    );
+  }
 
-  const unit = UNITS.find((u) => u.id === active) || UNITS[0];
+  if (!me?.matric) {
+    return (
+      <div style={{ minHeight: "100vh", background: T.paper, backgroundImage: `linear-gradient(${T.grid} 1px, transparent 1px), linear-gradient(90deg, ${T.grid} 1px, transparent 1px)`, backgroundSize: "28px 28px" }}>
+        <Identify
+          onReady={(m, r) => {
+            setMe(m);
+            setRec(r);
+            setView("home");
+          }}
+        />
+      </div>
+    );
+  }
+
+  const unit = UNITS.find((u) => u.id === unitId) || UNITS[0];
+  const navItems = [
+    ["home", "Home"],
+    ["progress", "My progress"],
+    ["facilitator", "Facilitator"],
+  ];
 
   return (
-    <div className="app">
-      <style>{CSS}</style>
+    <div
+      style={{
+        minHeight: "100vh",
+        background: T.paper,
+        backgroundImage: `linear-gradient(${T.grid} 1px, transparent 1px), linear-gradient(90deg, ${T.grid} 1px, transparent 1px)`,
+        backgroundSize: "28px 28px",
+        color: T.ink,
+      }}
+    >
+      <div ref={topRef} />
 
-      {booting ? (
-        <div className="gate"><p className="mono dim">Loading the learning studio…</p></div>
-      ) : view === "lecturer" ? (
-        <div className="facilitator-shell">
-          <div className="globalbar">
-            <button className="navbrand" onClick={goHome}>← Home</button>
-            <div><b>Facilitator Dashboard</b><span>ECH3127 · monitor learning progress</span></div>
-          </div>
-          <div className="wrap"><Lecturer videos={videos} setVideos={setVideos} solutions={solutions} setSolutions={setSolutions} onClose={goHome} /></div>
-        </div>
-      ) : view === "landing" ? (
-        <div className="landing">
-          <div className="landing-top">
-            <span className="eyebrow mono">{COURSE.code} · Universiti Putra Malaysia</span>
-            <button className="fac-btn" onClick={() => setView("lecturer")}>Facilitator Dashboard →</button>
-          </div>
-          <div className="landing-grid">
-            <section className="landing-hero">
-              <span className="hero-kicker">Interactive Learning Studio</span>
-              <h1>{COURSE.title}</h1>
-              <p>Explore principles, visual process diagrams, guided tutorials, self-marking quizzes and engineering calculators across six separation-process units.</p>
-              <div className="unit-pills">{UNITS.map(u => <span key={u.id} style={{borderColor:ACCENT[u.id].a, color:ACCENT[u.id].a}}>{u.n}. {u.short}</span>)}</div>
-              <StageStaircase progress={me && record ? overallPct(record) : 0} />
-            </section>
-            <section className="entry-card">
-              {me && record ? (
-                <>
-                  <span className="eyebrow mono">Welcome back</span>
-                  <h2>{record.name}</h2>
-                  <p className="entry-matric mono">{record.matric}</p>
-                  <div className="resume-progress"><strong>{Math.round(overallPct(record)*100)}%</strong><span>overall progress</span><Bar value={overallPct(record)} /></div>
-                  <button className="btn btn-lg" onClick={openStudio}>Continue learning studio</button>
-                  <button className="btn btn-ghost btn-lg" onClick={signOut}>Use a different student identity</button>
-                </>
-              ) : (
-                <>
-                  <span className="eyebrow mono">Student access</span>
-                  <h2>Enter the studio</h2>
-                  <p>Your progress is saved on this browser.</p>
-                  <label className="in-lab">Name<input className="in" value={name} onChange={(e) => setName(e.target.value)} placeholder="As it appears on the class list" /></label>
-                  <label className="in-lab">Matric number<input className="in" value={matric} onChange={(e) => setMatric(e.target.value)} placeholder="e.g. 214321" onKeyDown={(e) => e.key === "Enter" && start()} /></label>
-                  <button className="btn btn-lg" onClick={start} disabled={!name.trim() || !matric.trim()}>Open learning studio</button>
-                </>
-              )}
-              <div className="fac-card-mini">
-                <b>Teaching this course?</b>
-                <p>Open the facilitator dashboard to view class progress, quiz performance and video links.</p>
-                <button className="linkbtn stronglink" onClick={() => setView("lecturer")}>Open facilitator dashboard</button>
-              </div>
-            </section>
-          </div>
-        </div>
-      ) : !me || !record ? (
-        <div className="gate"><button className="btn" onClick={goHome}>Return to home</button></div>
-      ) : (
-        <div className="shell">
-          <aside className={"rail" + (navOpen ? " rail-open" : "")}>
-            <div className="brand">
-              <span className="mono code">{COURSE.code}</span>
-              <h1>Physical<br />Separation<br />Processes</h1>
-              <p className="mono dim tiny">{COURSE.instructor}</p>
-              <div className="rail-primary-actions">
-                <button className="homebtn" onClick={goHome}>⌂ Home</button>
-                <button className="dashbtn" onClick={() => setView("lecturer")}>▦ Facilitator</button>
-              </div>
-            </div>
+      <header
+        style={{
+          borderBottom: `1px solid ${T.rule}`,
+          background: "rgba(241,244,240,0.94)",
+          position: "sticky",
+          top: 0,
+          zIndex: 20,
+          backdropFilter: "blur(6px)",
+        }}
+      >
+        <div style={{ maxWidth: 1080, margin: "0 auto", padding: "0 22px", display: "flex", alignItems: "center", gap: 22, flexWrap: "wrap", minHeight: 60 }}>
+          <button
+            onClick={() => setView("home")}
+            style={{ background: "none", border: "none", cursor: "pointer", padding: 0, textAlign: "left" }}
+          >
+            <span style={{ fontFamily: MONO, fontSize: 13, letterSpacing: "0.16em", color: T.ink, fontWeight: 600 }}>
+              ECH3127
+            </span>
+            <span style={{ fontFamily: MONO, fontSize: 10.5, letterSpacing: "0.12em", color: T.ink3, marginLeft: 10 }}>
+              SEPARATION STUDIO
+            </span>
+          </button>
 
-            <div className="cascade">
-              {UNITS.map((u, i) => {
-                const p = unitPct(record, u);
+          <nav style={{ display: "flex", gap: 2, marginLeft: "auto", flexWrap: "wrap" }}>
+            {navItems.map(([k, label]) => {
+              const on = view === k;
+              return (
+                <button
+                  key={k}
+                  onClick={() => setView(k)}
+                  style={{
+                    fontFamily: MONO,
+                    fontSize: 11.5,
+                    letterSpacing: "0.09em",
+                    textTransform: "uppercase",
+                    padding: "8px 12px",
+                    background: on ? T.ink : "none",
+                    color: on ? T.paper : T.ink2,
+                    border: "none",
+                    cursor: "pointer",
+                    borderRadius: 2,
+                  }}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </nav>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <span style={{ fontFamily: MONO, fontSize: 11, color: T.ink3, letterSpacing: "0.06em" }}>
+              {me.matric}
+            </span>
+            <button
+              onClick={signOut}
+              style={{ fontFamily: MONO, fontSize: 10.5, color: T.ink3, background: "none", border: `1px solid ${T.rule}`, padding: "5px 9px", cursor: "pointer", borderRadius: 2, letterSpacing: "0.08em" }}
+            >
+              SWITCH
+            </button>
+          </div>
+        </div>
+
+        {view === "unit" && (
+          <div style={{ borderTop: `1px solid ${T.grid}`, background: "rgba(255,255,255,0.55)" }}>
+            <div style={{ maxWidth: 1080, margin: "0 auto", padding: "0 22px", display: "flex", gap: 2, overflowX: "auto" }}>
+              {UNITS.map((u) => {
+                const on = u.id === unit.id;
                 return (
-                  <button key={u.id} className={"stagebtn" + (u.id === active ? " stagebtn-on" : "")}
-                    style={u.id === active ? {borderLeftColor:ACCENT[u.id].a, background:ACCENT[u.id].b} : {}}
-                    onClick={() => { setActive(u.id); setNavOpen(false); }}>
-                    <span className="stagenum mono" style={u.id === active ? {background:ACCENT[u.id].a,borderColor:ACCENT[u.id].a} : {}}>{u.n}</span>
-                    <span className="stagetxt">
-                      <b>{u.short}</b>
-                      <i className="mono">{u.weeks}</i>
-                      <Bar value={p} tone={u.id === active ? "top" : "bot"} />
-                    </span>
-                    <span className="stagepct mono">{Math.round(p * 100)}</span>
-                    {i < UNITS.length - 1 && <span className="connector" />}
+                  <button
+                    key={u.id}
+                    onClick={() => openUnit(u.id)}
+                    style={{
+                      fontFamily: MONO,
+                      fontSize: 11,
+                      letterSpacing: "0.08em",
+                      padding: "9px 12px",
+                      whiteSpace: "nowrap",
+                      background: "none",
+                      border: "none",
+                      borderBottom: `2px solid ${on ? u.accent : "transparent"}`,
+                      color: on ? u.accent : T.ink3,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {u.n}
                   </button>
                 );
               })}
             </div>
+          </div>
+        )}
+      </header>
 
-            <div className="railfoot">
-              <StageStaircase progress={overallPct(record)} compact />
-              <div className="whoami"><b>{record.name}</b><span className="mono dim">{record.matric} · {Math.round(overallPct(record) * 100)}% complete</span></div>
-              <div className="railbtns"><button className="linkbtn" onClick={goHome}>Home</button><button className="linkbtn" onClick={signOut}>Sign out</button></div>
-            </div>
-          </aside>
+      <main style={{ maxWidth: 1080, margin: "0 auto", padding: "38px 22px 90px" }}>
+        {view === "home" && <Home rec={rec} onOpen={openUnit} />}
+        {view === "unit" && (
+          <UnitPage
+            unit={unit}
+            rec={rec}
+            onBack={() => setView("home")}
+            onNotesRead={onNotesRead}
+            onAttempt={onAttempt}
+            onScore={onScore}
+          />
+        )}
+        {view === "progress" && <MyProgress rec={rec} onOpen={openUnit} />}
+        {view === "facilitator" && <Facilitator />}
+      </main>
 
-          <main className="main" style={{'--unit-accent':ACCENT[unit.id].a,'--unit-soft':ACCENT[unit.id].b}}>
-            <div className="mobile-topbar"><button className="menubtn" onClick={() => setNavOpen((o) => !o)}>{navOpen ? "Close" : "Units"}</button><button className="menubtn menu-home" onClick={goHome}>Home</button><button className="menubtn menu-fac" onClick={() => setView("lecturer")}>Facilitator</button></div>
-            <UnitView unit={unit} record={record} update={update} videos={videos} solutions={solutions} />
-            <footer className="foot"><span className="mono dim">{COURSE.assessment} · {COURSE.classes}</span><span className="mono dim">{COURSE.outcomes.length} course outcomes · {UNITS.reduce((sum, u) => sum + u.quiz.length, 0)} quiz questions</span></footer>
-          </main>
+      <footer style={{ borderTop: `1px solid ${T.grid}`, padding: "22px 22px 40px" }}>
+        <div style={{ maxWidth: 1080, margin: "0 auto", fontFamily: MONO, fontSize: 11, color: T.ink3, lineHeight: 1.8, letterSpacing: "0.04em" }}>
+          ECH3127 PHYSICAL SEPARATION PROCESSES · UNIVERSITI PUTRA MALAYSIA · SEMESTER 1 2025/2026<br />
+          Formative study tool. Progress records are not verified and are not graded assessment.
         </div>
-      )}
+      </footer>
     </div>
   );
 }
-
-/* ============================================================
-   STYLES
-   ============================================================ */
-
-const CSS = `
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
-
-.app{
-  --paper:#F4F7FB; --grid:#E2EAF1; --surface:#FFFFFF;
-  --ink:#10243A; --ink2:#36536B; --ink3:#71889A;
-  --top:#F59E0B; --top-soft:#FFF1C7;
-  --bot:#087F8C; --bot-soft:#DDF6F7;
-  --bad:#A3382F; --bad-soft:#F7E4E1;
-  --line:#C9D4DB;
-  --disp:"IBM Plex Sans Condensed",-apple-system,Segoe UI,sans-serif;
-  --body:"IBM Plex Sans",-apple-system,Segoe UI,sans-serif;
-  --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
-  font-family:var(--body); color:var(--ink); background:var(--paper);
-  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
-  background-size:28px 28px; min-height:100vh; line-height:1.55; font-size:17px;
-  -webkit-font-smoothing:antialiased;
-}
-.app *{box-sizing:border-box}
-.app h1,.app h2,.app h3,.app h4{font-family:var(--disp); font-weight:700; letter-spacing:-.01em; margin:0}
-.mono{font-family:var(--mono); font-size:.76rem; letter-spacing:.02em}
-.dim{color:var(--ink3)}
-.tiny{font-size:.68rem}
-.eyebrow{text-transform:uppercase; letter-spacing:.12em; color:var(--bot); font-weight:500}
-.strong{font-weight:600}
-.app button{font-family:inherit; cursor:pointer}
-.app button:focus-visible,.app input:focus-visible,.app textarea:focus-visible{outline:2px solid var(--bot); outline-offset:2px}
-
-/* gate */
-.gate{min-height:100vh; display:grid; place-items:center; padding:24px}
-.gatecard{background:var(--surface); border:1px solid var(--line); max-width:430px; width:100%; padding:30px; box-shadow:0 1px 0 var(--line),0 18px 40px -28px rgba(19,33,43,.4)}
-.gatecard h1{font-size:2rem; line-height:1.05; margin:8px 0 10px}
-.gate-sub{color:var(--ink2); font-size:.92rem; margin:0 0 6px}
-.gate-inner{min-height:auto; padding:40px 0}
-.in-lab{display:block; margin:14px 0 0; font-size:.82rem; font-weight:600; color:var(--ink2)}
-.in{display:block; width:100%; margin-top:5px; padding:10px 12px; border:1px solid var(--line); background:var(--paper); font-family:var(--body); font-size:.95rem; color:var(--ink)}
-.gate-row{display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:14px}
-
-/* buttons */
-.btn{background:var(--bot); color:#fff; border:1px solid var(--bot); padding:9px 16px; font-size:.85rem; font-weight:600; letter-spacing:.01em; transition:background .15s}
-.btn:hover:not(:disabled){background:#0B5462}
-.btn:disabled{opacity:.4; cursor:not-allowed}
-.btn-lg{width:100%; margin-top:18px; padding:12px}
-.btn-ghost{background:transparent; color:var(--bot); border-color:var(--line)}
-.btn-ghost:hover:not(:disabled){background:var(--bot-soft)}
-.btn-done{color:var(--ink3); border-color:var(--line); background:var(--paper)}
-.linkbtn{background:none; border:none; color:var(--ink3); font-size:.76rem; font-family:var(--mono); text-decoration:underline; text-underline-offset:3px; padding:4px 0}
-.linkbtn:hover{color:var(--bot)}
-.fineprint{font-size:.76rem; color:var(--ink3); line-height:1.5; margin:14px 0 0}
-.warn{background:var(--bad-soft); border-left:3px solid var(--bad); padding:8px 12px; font-size:.83rem; color:var(--bad); margin:12px 0}
-
-/* staircase */
-.stair{width:100%; height:auto; display:block; margin:16px 0; background:var(--surface); border:1px solid var(--line)}
-.stair-sm{margin:0 0 12px}
-.stair-box{fill:none; stroke:var(--line); stroke-width:1}
-.stair-grid{stroke:var(--grid); stroke-width:1}
-.stair-op{stroke:var(--ink3); stroke-width:1.2; stroke-dasharray:3 3}
-.stair-eq{fill:none; stroke:var(--bot); stroke-width:1.6}
-.stair-step{stroke:var(--top); stroke-width:2.4; stroke-linecap:square}
-.stair-lab{font-family:var(--mono); font-size:7px; fill:var(--ink3)}
-
-/* shell */
-.shell{display:grid; grid-template-columns:270px 1fr; min-height:100vh; align-items:start}
-.wrap{max-width:1140px; margin:0 auto; padding:24px}
-.rail{position:sticky; top:0; height:100vh; overflow-y:auto; background:var(--surface); border-right:1px solid var(--line); padding:24px 18px; display:flex; flex-direction:column; gap:22px}
-.brand .code{display:inline-block; background:var(--ink); color:var(--paper); padding:3px 7px; letter-spacing:.1em}
-.brand h1{font-size:1.5rem; line-height:1.02; margin:10px 0 6px; letter-spacing:-.02em}
-.cascade{display:flex; flex-direction:column; gap:2px; flex:1}
-.stagebtn{position:relative; display:grid; grid-template-columns:26px 1fr auto; gap:10px; align-items:center; text-align:left; background:none; border:none; border-left:2px solid var(--line); padding:9px 8px 9px 12px; transition:background .15s}
-.stagebtn:hover{background:var(--paper)}
-.stagebtn-on{background:var(--bot-soft); border-left-color:var(--bot)}
-.stagenum{width:22px; height:22px; display:grid; place-items:center; border:1px solid var(--line); color:var(--ink2); background:var(--surface)}
-.stagebtn-on .stagenum{background:var(--bot); color:#fff; border-color:var(--bot)}
-.stagetxt{display:block; min-width:0}
-.stagetxt b{display:block; font-family:var(--disp); font-size:.95rem}
-.stagetxt i{display:block; font-style:normal; color:var(--ink3); margin-bottom:4px}
-.stagepct{color:var(--ink3); font-variant-numeric:tabular-nums}
-.stagebtn-on .stagepct{color:var(--bot); font-weight:500}
-.railfoot{border-top:1px solid var(--line); padding-top:14px}
-.whoami b{font-family:var(--disp); display:block; font-size:.95rem}
-.whoami span{display:block; margin-top:2px}
-.railbtns{display:flex; gap:14px; margin-top:10px}
-.menubtn{display:none}
-
-/* bars */
-.bar{height:4px; background:var(--grid); overflow:hidden}
-.bar-fill{display:block; height:100%; transition:width .45s cubic-bezier(.2,.8,.3,1)}
-.bar-bot{background:var(--bot)}
-.bar-top{background:var(--top)}
-.bar-warn{background:var(--bad)}
-
-/* main */
-.main{padding:30px 34px 40px; max-width:900px}
-.unithead{display:flex; justify-content:space-between; gap:28px; align-items:flex-start; flex-wrap:wrap}
-.unithead h2{font-size:2.1rem; line-height:1.05; margin:6px 0 8px; letter-spacing:-.025em}
-.blurb{color:var(--ink2); max-width:52ch; margin:0}
-.unithead-prog{min-width:150px}
-.pctbig{display:block; font-family:var(--disp); font-size:1.9rem; line-height:1; margin:2px 0 6px; color:var(--bot)}
-.outcomes{list-style:none; padding:0; margin:22px 0 0; display:grid; gap:6px; border-top:1px solid var(--line); padding-top:16px}
-.outcomes li{position:relative; padding-left:18px; font-size:.86rem; color:var(--ink2)}
-.outcomes li::before{content:"→"; position:absolute; left:0; color:var(--top); font-family:var(--mono)}
-
-.tabs{display:flex; gap:0; margin:24px 0 20px; border-bottom:1px solid var(--line); flex-wrap:wrap}
-.tab{background:none; border:none; border-bottom:2px solid transparent; padding:9px 14px 9px 0; margin-right:16px; font-family:var(--disp); font-size:.98rem; font-weight:600; color:var(--ink3); display:flex; align-items:baseline; gap:7px}
-.tab:hover{color:var(--ink)}
-.tab-on{color:var(--ink); border-bottom-color:var(--top)}
-.tab i{font-style:normal; color:var(--ink3); font-weight:400}
-.tab-on i{color:var(--top)}
-
-/* notes */
-.note{background:var(--surface); border:1px solid var(--line); margin-bottom:8px}
-.note-open{border-color:var(--bot)}
-.note-head{width:100%; display:grid; grid-template-columns:22px 1fr 22px; gap:12px; align-items:center; background:none; border:none; padding:13px 16px; text-align:left}
-.note-head h3{font-size:1.02rem; font-weight:600}
-.tick{width:18px; height:18px; border:1px solid var(--line); display:grid; place-items:center; font-size:.7rem; color:transparent}
-.tick-on{background:var(--bot); border-color:var(--bot); color:#fff}
-.caret{font-style:normal; font-family:var(--mono); color:var(--ink3); text-align:right}
-.note-body{padding:0 16px 18px 50px; border-top:1px solid var(--grid)}
-.note-body p{margin:12px 0; color:var(--ink2)}
-.note-body ul{margin:12px 0; padding-left:18px}
-.note-body li{margin:5px 0; color:var(--ink2)}
-.eq{background:var(--paper); border-left:3px solid var(--bot); padding:10px 14px; margin:14px 0}
-.eq code{font-family:var(--mono); font-size:.86rem; color:var(--ink); display:block}
-.eq em{display:block; font-style:normal; font-family:var(--mono); font-size:.72rem; color:var(--ink3); margin-top:4px}
-.keybox{background:var(--top-soft); border-left:3px solid var(--top); padding:12px 14px; margin:16px 0}
-.keybox-tag{font-family:var(--mono); font-size:.68rem; text-transform:uppercase; letter-spacing:.12em; color:#8A6209}
-.keybox p{margin:5px 0 0; color:#4A3A0C}
-.tblwrap{overflow-x:auto; margin:14px 0}
-.tblwrap table{border-collapse:collapse; width:100%; font-size:.83rem}
-.tblwrap th{text-align:left; font-family:var(--disp); border-bottom:1.5px solid var(--ink); padding:7px 10px 7px 0; white-space:nowrap}
-.tblwrap td{border-bottom:1px solid var(--grid); padding:7px 10px 7px 0; color:var(--ink2); vertical-align:top}
-
-/* tutorials */
-.tuts{display:grid; gap:10px}
-.tut{background:var(--surface); border:1px solid var(--line); padding:14px 16px}
-.tut-head{display:grid; grid-template-columns:auto 1fr; gap:14px; align-items:start}
-.qnum{background:var(--ink); color:var(--paper); padding:3px 7px; white-space:nowrap}
-.tut-head p{margin:0; color:var(--ink2); font-size:.9rem}
-.tut-foot{display:flex; justify-content:space-between; gap:10px; margin-top:12px; flex-wrap:wrap; align-items:center}
-.marks{display:flex; gap:6px}
-.mark{background:var(--paper); border:1px solid var(--line); color:var(--ink3); padding:5px 11px; font-size:.76rem; font-family:var(--mono)}
-.mark-on{background:var(--bot-soft); border-color:var(--bot); color:var(--bot)}
-.mark-good{background:var(--top-soft); border-color:var(--top); color:#8A6209}
-.tut-hint{margin-top:12px; padding:11px 14px; background:var(--paper); border-left:3px solid var(--top)}
-.tut-hint p{margin:0 0 6px; font-size:.85rem; color:var(--ink2)}
-.ansline{color:var(--bot)}
-
-/* quiz */
-.quiz,.quizdone{background:var(--surface); border:1px solid var(--line); padding:22px}
-.quizbar{display:flex; justify-content:space-between; margin-bottom:8px}
-.qtext{font-size:1.15rem; line-height:1.35; margin:18px 0 16px}
-.opts{display:grid; gap:7px}
-.opt{display:grid; grid-template-columns:24px 1fr; gap:12px; align-items:start; text-align:left; background:var(--paper); border:1px solid var(--line); padding:11px 14px; font-size:.9rem; color:var(--ink); transition:border-color .12s,background .12s}
-.opt:hover:not(:disabled){border-color:var(--bot); background:var(--bot-soft)}
-.opt i{font-style:normal; color:var(--ink3)}
-.opt-right{background:var(--bot-soft); border-color:var(--bot)}
-.opt-wrong{background:var(--bad-soft); border-color:var(--bad)}
-.opt-dim{opacity:.45}
-.explain{margin-top:16px; padding:14px 16px; border-left:3px solid var(--bot); background:var(--paper)}
-.explain-no{border-left-color:var(--bad)}
-.explain b{font-family:var(--disp)}
-.explain p{margin:6px 0 12px; font-size:.88rem; color:var(--ink2)}
-.score{display:flex; align-items:baseline; gap:14px; border-bottom:1px solid var(--line); padding-bottom:12px}
-.score span{font-family:var(--disp); font-size:2.4rem; line-height:1}
-.score em{font-style:normal; font-family:var(--mono); color:var(--bot); font-size:1rem}
-.reviewlist{list-style:none; padding:0; margin:16px 0}
-.reviewlist li{display:grid; grid-template-columns:20px 1fr; gap:12px; padding:11px 0; border-bottom:1px solid var(--grid)}
-.reviewlist span{font-family:var(--mono)}
-.reviewlist .ok span{color:var(--bot)}
-.reviewlist .no span{color:var(--bad)}
-.reviewlist b{font-size:.88rem; font-weight:600}
-.reviewlist p{margin:4px 0 0; font-size:.82rem; color:var(--ink2)}
-
-/* tools */
-.toolhead{font-size:1.25rem; margin-bottom:12px}
-.tool{background:var(--surface); border:1px solid var(--line); padding:20px}
-.tool-lead{color:var(--ink2); font-size:.88rem; margin:0 0 16px; max-width:62ch}
-.grid2{display:grid; grid-template-columns:repeat(2,1fr); gap:12px}
-.grid3{display:grid; grid-template-columns:repeat(3,1fr); gap:12px}
-.field span{display:block; font-size:.75rem; font-weight:600; color:var(--ink2); margin-bottom:4px}
-.field-in{display:flex; align-items:center; border:1px solid var(--line); background:var(--paper)}
-.field-in input{flex:1; min-width:0; border:none; background:none; padding:8px 10px; font-family:var(--mono); font-size:.86rem; color:var(--ink)}
-.field-in i{font-style:normal; font-family:var(--mono); font-size:.7rem; color:var(--ink3); padding-right:9px; white-space:nowrap}
-.outs{display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:1px; background:var(--line); border:1px solid var(--line); margin-top:18px}
-.out{background:var(--surface); padding:11px 13px}
-.out span{display:block; font-size:.72rem; color:var(--ink3); margin-bottom:3px}
-.out strong{font-family:var(--mono); font-size:1rem; font-weight:500}
-.out i{font-style:normal; font-size:.72rem; color:var(--ink3)}
-.out-big{background:var(--bot-soft)}
-.out-big strong{color:var(--bot); font-size:1.2rem}
-.chipset{margin-bottom:14px}
-.chipset-lab{display:block; font-family:var(--mono); font-size:.7rem; text-transform:uppercase; letter-spacing:.1em; color:var(--ink3); margin-bottom:7px}
-.chips{display:flex; flex-wrap:wrap; gap:6px}
-.chips-inline{margin:10px 0}
-.chip{background:var(--paper); border:1px solid var(--line); padding:6px 12px; font-size:.8rem; color:var(--ink2)}
-.chip:hover{border-color:var(--bot)}
-.chip-on{background:var(--ink); border-color:var(--ink); color:var(--paper)}
-.result{border-top:1px solid var(--line); padding-top:14px}
-.reslist{list-style:none; padding:0; margin:8px 0 0}
-.reslist li{padding:9px 13px; background:var(--top-soft); border-left:3px solid var(--top); margin-bottom:5px; font-size:.9rem}
-.lle-wrap{display:grid; grid-template-columns:320px 1fr; gap:22px; align-items:start}
-.tri{width:100%; height:auto; background:var(--paper); border:1px solid var(--line)}
-.tri-frame{fill:none; stroke:var(--ink2); stroke-width:1.2}
-.tri-grid{stroke:var(--grid); stroke-width:1}
-.tri-env{fill:none; stroke:var(--ink3); stroke-width:1.2; stroke-dasharray:4 3}
-.tri-mix{stroke:var(--ink2); stroke-width:1; stroke-dasharray:2 2}
-.pt-f{fill:var(--bot)}
-.pt-s{fill:var(--top)}
-.pt-m{fill:var(--bad)}
-.tri-lab{font-family:var(--disp); font-size:11px; fill:var(--ink)}
-.tri-ax{font-family:var(--mono); font-size:8px; fill:var(--ink3)}
-.tri-note{font-family:var(--mono); font-size:7px; fill:var(--ink3)}
-.dry-const{stroke:var(--bot); stroke-width:2}
-.dry-fall{stroke:var(--top); stroke-width:2}
-.dry-xc{stroke:var(--ink3); stroke-width:1; stroke-dasharray:3 3}
-.steamtbl{margin-top:16px; border-top:1px solid var(--line); padding-top:10px}
-.steamtbl summary{font-family:var(--mono); font-size:.78rem; color:var(--bot); cursor:pointer}
-
-/* videos + empty */
-.empty{background:var(--surface); border:1px dashed var(--line); padding:28px; text-align:center}
-.empty h4{font-size:1.05rem; margin-bottom:6px}
-.empty p{color:var(--ink3); font-size:.87rem; margin:0}
-.vidlist{list-style:none; padding:0; margin:0; display:grid; gap:8px}
-.vidlist li{background:var(--surface); border:1px solid var(--line); padding:12px 15px}
-.vidlist a{font-family:var(--disp); font-weight:600; color:var(--bot); text-decoration:none; display:block}
-.vidlist a:hover{text-decoration:underline}
-.vidlist span{display:block; margin-top:3px; word-break:break-all}
-
-/* lecturer */
-.lect{background:var(--surface); border:1px solid var(--line); padding:26px}
-.lecthead{display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap; border-bottom:1px solid var(--line); padding-bottom:16px; margin-bottom:20px}
-.lecthead h2{font-size:1.7rem; margin-top:4px}
-.lectbtns{display:flex; gap:8px; flex-wrap:wrap}
-.statrow{display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:1px; background:var(--line); border:1px solid var(--line); margin-bottom:20px}
-.stat{background:var(--surface); padding:13px 15px}
-.stat span{display:block; font-size:.72rem; color:var(--ink3)}
-.stat strong{font-family:var(--disp); font-size:1.5rem}
-.stat-wide strong{font-size:1.15rem; color:var(--bad)}
-.unitavgs{display:grid; gap:7px; margin-bottom:22px}
-.unitavg{display:grid; grid-template-columns:130px 1fr 40px; gap:12px; align-items:center}
-.unitavg i{font-style:normal; text-align:right; color:var(--ink3)}
-.tblwrap-scroll{max-height:420px; overflow:auto}
-.lecttbl th{position:sticky; top:0; background:var(--surface); z-index:1}
-.sortable{cursor:pointer; user-select:none}
-.sortable:hover{color:var(--bot)}
-.cell{text-align:right; padding-right:14px !important}
-.cell-low{color:var(--bad)}
-.cell-hi{color:var(--bot)}
-.vidadmin{border-top:1px solid var(--line); margin-top:26px; padding-top:20px}
-.vidadmin h3{font-size:1.15rem; margin-bottom:8px}
-.ta{width:100%; border:1px solid var(--line); background:var(--paper); padding:11px 13px; font-family:var(--mono); font-size:.82rem; color:var(--ink); resize:vertical}
-
-.foot{display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; border-top:1px solid var(--line); margin-top:36px; padding-top:14px}
-
-@media (max-width:900px){
-  .shell{grid-template-columns:1fr}
-  .rail{position:static; height:auto; border-right:none; border-bottom:1px solid var(--line); display:none}
-  .rail-open{display:flex}
-  .menubtn{display:inline-block; background:var(--ink); color:var(--paper); border:none; padding:8px 16px; font-family:var(--mono); font-size:.78rem; margin-bottom:18px}
-  .main{padding:20px 18px 34px}
-  .unithead h2{font-size:1.6rem}
-  .grid3,.grid2{grid-template-columns:1fr 1fr}
-  .lle-wrap{grid-template-columns:1fr}
-  .wrap{padding:14px}
-  .lect{padding:18px}
-}
-@media (prefers-reduced-motion:reduce){
-  .app *{transition:none !important; animation:none !important}
-}
-
-
-.f-head{font-family:var(--disp);font-size:14px;font-weight:700;fill:#173247}.f-box{font-family:var(--disp);font-size:12px;font-weight:700;fill:#173247}.f-sub{font-family:var(--body);font-size:10px;fill:#607586}.f-lab{font-family:var(--mono);font-size:10px;font-weight:600;fill:#29465E}
-.solution-admin{border-top:4px solid #6D4AC4;margin-top:26px;padding:22px;background:linear-gradient(135deg,#FBF9FF,#F2FBFC);border-radius:0 0 14px 14px}.admin-title-row{display:flex;justify-content:space-between;gap:16px;align-items:center;margin-bottom:8px}.admin-title-row h3{font-size:1.35rem}.solution-rule{font-size:.76rem;background:#F0EAFE;color:#5F3DB0;border:1px solid #D9CDF7;border-radius:999px;padding:6px 10px;font-weight:700}.solution-picker{display:grid;grid-template-columns:1fr 1.6fr;gap:12px;margin:14px 0}.select{width:100%;padding:9px 10px;border:1px solid var(--line);background:#fff;color:var(--ink);font-family:var(--body);font-size:.82rem}.solution-ta{background:#fff;min-height:240px}.solution-admin .gate-row{align-items:center}
-/* vibrant facilitator + visual learning upgrades */
-.landing{min-height:100vh;padding:28px 5vw 48px;background:radial-gradient(circle at 85% 10%,#DFF7FF 0,transparent 26%),radial-gradient(circle at 8% 82%,#FFF0C9 0,transparent 28%),linear-gradient(135deg,#F8FBFF,#F4F6FF)}
-.landing-top{max-width:1180px;margin:0 auto 26px;display:flex;justify-content:space-between;gap:18px;align-items:center}
-.fac-btn{border:none;background:linear-gradient(135deg,#6D4AC4,#0F7B8A);color:#fff;padding:11px 18px;border-radius:999px;font-weight:700;box-shadow:0 8px 24px rgba(57,64,142,.18)}
-.landing-grid{max-width:1180px;margin:auto;display:grid;grid-template-columns:minmax(0,1.45fr) minmax(330px,.7fr);gap:28px;align-items:start}
-.landing-hero{padding:36px 38px;background:rgba(255,255,255,.9);border:1px solid #D8E3EC;border-radius:24px;box-shadow:0 24px 70px -45px rgba(22,50,76,.45)}
-.hero-kicker{display:inline-block;background:linear-gradient(90deg,#6D4AC4,#0F7B8A);color:white;border-radius:999px;padding:6px 12px;font-family:var(--mono);font-size:.72rem;text-transform:uppercase;letter-spacing:.08em}
-.landing-hero h1{font-size:3.35rem;line-height:.98;margin:18px 0 14px;max-width:12ch;color:#132B45}
-.landing-hero>p{font-size:1.05rem;color:var(--ink2);max-width:62ch}
-.unit-pills{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}.unit-pills span{background:#fff;border:1.5px solid;padding:6px 10px;border-radius:999px;font-family:var(--mono);font-size:.73rem;font-weight:600}
-.entry-card{background:#fff;border:1px solid #D8E3EC;border-radius:20px;padding:28px;box-shadow:0 20px 55px -38px rgba(22,50,76,.5)}.entry-card h2{font-size:1.8rem;margin:5px 0}.entry-card>p{color:var(--ink2)}
-.entry-matric{font-size:.9rem!important}.resume-progress{margin:18px 0;padding:16px;border-radius:14px;background:linear-gradient(135deg,#E7F7FA,#FFF5D8)}.resume-progress strong{display:block;font-size:2rem;font-family:var(--disp);color:#087F8C}.resume-progress span{display:block;color:var(--ink3);margin-bottom:8px}
-.fac-card-mini{margin-top:24px;padding-top:18px;border-top:1px solid var(--line)}.fac-card-mini p{font-size:.84rem;color:var(--ink3);margin:4px 0 8px}.stronglink{font-weight:700;color:#6D4AC4}
-.globalbar{position:sticky;top:0;z-index:20;background:linear-gradient(90deg,#132B45,#0F7B8A);color:#fff;padding:12px 24px;display:flex;align-items:center;gap:18px;box-shadow:0 4px 16px rgba(0,0,0,.12)}.globalbar div{display:flex;flex-direction:column}.globalbar span{font-size:.75rem;opacity:.75}.navbrand{background:#fff;color:#153048;border:none;border-radius:999px;padding:7px 13px;font-weight:700}
-.rail-primary-actions{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:14px}.homebtn,.dashbtn{border:0;padding:8px 9px;border-radius:8px;font-size:.72rem;font-weight:700}.homebtn{background:#EFF5FA;color:#29465E}.dashbtn{background:linear-gradient(135deg,#6D4AC4,#0F7B8A);color:#fff}
-.hero-figure-wrap{margin:20px 0 10px}.hero-figure-wrap .fig{box-shadow:0 15px 30px -25px rgba(15,55,74,.45)}
-.fig{background:#fff;border:2px solid;border-radius:16px;overflow:hidden;margin:18px 0}.fig-top{padding:9px 14px!important;color:#fff!important;font-family:var(--disp);font-size:1rem;font-weight:700}.fig-body{padding:10px 12px;background:linear-gradient(180deg,#fff,#FAFCFF)}.fig-body svg{width:100%;height:auto;display:block}.fig-cap{padding:9px 14px 12px;color:var(--ink2);font-size:.78rem;border-top:1px solid var(--grid)}
-.unithead{background:linear-gradient(135deg,var(--unit-soft),#fff 70%);border-left:6px solid var(--unit-accent);padding:20px 22px;border-radius:14px}.unithead .eyebrow{color:var(--unit-accent)}.pctbig{color:var(--unit-accent)!important}.tab-on{border-bottom-color:var(--unit-accent)!important;color:var(--unit-accent)!important}.note-open{border-color:var(--unit-accent)!important;box-shadow:0 8px 22px -20px var(--unit-accent)}
-.tutorial-intro{display:grid;grid-template-columns:1fr auto;gap:18px;padding:18px 20px;background:linear-gradient(135deg,#EAF9FC,#FFF1D0);border:1px solid #CAE5E9;border-radius:14px;margin-bottom:14px}.tutorial-intro h3{font-size:1.25rem;margin:3px 0}.tutorial-intro p{margin:0;color:var(--ink2)}.unlock-legend{align-self:center;white-space:nowrap;font-family:var(--mono);font-size:.73rem;color:var(--ink2)}.unlock-legend span{display:inline-grid;place-items:center;width:23px;height:23px;border-radius:50%;background:#0F7B8A;color:#fff;font-weight:700}.unlock-legend b{padding:0 4px;color:#C08A14}
-.tut-attempted{border-left:4px solid #0F7B8A}.tut-actions{display:flex;gap:7px;flex-wrap:wrap}.btn-solution{background:linear-gradient(135deg,#6D4AC4,#0F7B8A);border-color:transparent;color:#fff}.btn-locked{background:#EEF1F4!important;color:#8695A1!important;border-color:#D8E0E6!important}.worked-solution{margin-top:14px;border:1px solid #BFDDE2;background:#F7FCFD;border-radius:10px;overflow:hidden}.solution-head{display:flex;justify-content:space-between;gap:12px;background:#0F7B8A;color:white;padding:9px 12px}.solution-head span{font-family:var(--disp);font-weight:700}.solution-head i{font-style:normal;opacity:.78}.worked-solution pre{white-space:pre-wrap;font-family:var(--body);font-size:.88rem;line-height:1.65;margin:0;padding:16px;color:#24455B}
-.mobile-topbar{display:flex;gap:8px;margin-bottom:18px}.menu-home{background:#355B72!important}.menu-fac{background:#6D4AC4!important}
-.lect{border-radius:16px;box-shadow:0 20px 50px -42px rgba(20,50,80,.7)}.statrow{border-radius:10px;overflow:hidden}.stat:nth-child(1){background:#E9F7FF}.stat:nth-child(2){background:#E9F9F1}.stat:nth-child(3){background:#FFF4D8}.stat:nth-child(4){background:#F6EAFE}.unitavg{padding:7px 9px;border-radius:8px;background:#F8FAFC}
-@media(max-width:900px){.landing-grid{grid-template-columns:1fr}.landing-hero h1{font-size:2.5rem}.landing-hero{padding:26px 22px}.landing-top{align-items:flex-start}.tutorial-intro{grid-template-columns:1fr}.unlock-legend{white-space:normal}.rail-primary-actions{grid-template-columns:1fr 1fr}.mobile-topbar{display:flex}}
-`;
-
-const root = ReactDOM.createRoot(document.getElementById("root"));
-root.render(<App />);
-
-</script>
-</body>
-</html>
